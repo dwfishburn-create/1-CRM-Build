@@ -9,6 +9,8 @@ import {
   ACTIVITY_EDITABLE_FIELDS,
   type ActivityPatch,
 } from "@/lib/activity";
+import { closeTasks, openWaitingTasks } from "@/lib/tasks";
+import { resolveRecordId } from "@/lib/resolveRecordId";
 
 // GET /api/agent/activity-log?limit=50&project_id=&property_id=&entity_id=&contact_id=
 // List activity log entries, most recent by activity_date first. Any of the
@@ -50,7 +52,11 @@ export async function GET(request: NextRequest) {
 //         activity_date?, performed_by?, summary?, next_step?,
 //         next_step_due_date?, waiting_on_contact_id?, client_visible?,
 //         source?, create_task_from_next_step?, source_system?,
-//         source_record_id?, source_batch_id? }
+//         source_record_id?, source_batch_id?, closes_task_ids?,
+//         close_waiting_tasks? }
+// closes_task_ids (uuids or TASK-#### codes) are completed after the entry is
+// saved; close_waiting_tasks: true completes every open task waiting on
+// contact_id (scoped to project_id when given). Both report closed_tasks.
 //
 // A next step WITH a due date also creates a task (migration 018, Dan's call
 // 9/24/2026 — the activity is the history, the task is the queue). As of the
@@ -68,6 +74,32 @@ export async function POST(request: NextRequest) {
 
   if (!String(body.activity_type || "").trim()) {
     return NextResponse.json({ error: "activity_type is required." }, { status: 400 });
+  }
+
+  // Reply-closes-the-follow-up (11/29/2026). Resolved before anything is
+  // written, so a mistyped task code fails the call instead of logging the
+  // reply and leaving the task open.
+  const closeIds: string[] = [];
+  if (Array.isArray(body.closes_task_ids)) {
+    for (const v of body.closes_task_ids as unknown[]) {
+      const s = String(v ?? "").trim();
+      if (!s) continue;
+      try {
+        closeIds.push(await resolveRecordId("tasks", s));
+      } catch (e) {
+        return NextResponse.json(
+          { error: `closes_task_ids: ${e instanceof Error ? e.message : s + " not found"} Nothing was logged.` },
+          { status: 400 }
+        );
+      }
+    }
+  }
+  const closeWaiting = body.close_waiting_tasks === true;
+  if (closeWaiting && !String(body.contact_id || "").trim()) {
+    return NextResponse.json(
+      { error: "close_waiting_tasks needs contact_id (whose reply this is). Nothing was logged." },
+      { status: 400 }
+    );
   }
 
   try {
@@ -91,7 +123,24 @@ export async function POST(request: NextRequest) {
           : true,
       provenance: provenance(body),
     });
-    return NextResponse.json(result, { status: 201 });
+
+    if (closeIds.length === 0 && !closeWaiting) {
+      return NextResponse.json(result, { status: 201 });
+    }
+    if (closeWaiting) {
+      const waiting = await openWaitingTasks(
+        String(body.contact_id).trim(),
+        String(body.project_id || "").trim() || null
+      );
+      for (const t of waiting) closeIds.push(t.id);
+    }
+    // never close the follow-up this same call just created
+    const newTaskId = (result.task as { id?: string } | undefined)?.id;
+    const closing = await closeTasks(closeIds.filter((i) => i !== newTaskId), "complete");
+    return NextResponse.json(
+      { ...result, closed_tasks: closing.closed, ...(closing.skipped.length ? { close_skipped: closing.skipped } : {}) },
+      { status: 201 }
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Insert failed.";
     return NextResponse.json({ error: message }, { status: 500 });

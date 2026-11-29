@@ -188,3 +188,70 @@ export async function bumpTask(taskId: string, days: number): Promise<Record<str
   const next = addInterval(basis, "day", days);
   return updateTask(taskId, { due_date: next });
 }
+
+// ---------------------------------------------------------------------------
+// Closing follow-ups when the reply lands (11/29/2026, occupier search package).
+//
+// Found on Nebraska Table: ten Waiting On follow-ups stayed open after the
+// agents had answered, because logging the reply and closing the task were two
+// separate steps. log_activity now takes closes_task_ids (explicit) and
+// close_waiting_tasks (every open task waiting on that contact for that
+// project). The activity is the history; closing the task is the queue catching
+// up with it — so the closed tasks are reported back, never closed silently.
+// ---------------------------------------------------------------------------
+
+export type ClosedTask = { id: string; display_code: string | null; description: string; status: "done" | "cancelled" };
+
+/** Open tasks waiting on this contact (optionally scoped to a project). */
+export async function openWaitingTasks(contactId: string, projectId?: string | null) {
+  let q = supabase
+    .from("tasks")
+    .select("id, display_code, description")
+    .eq("status", "open")
+    .eq("waiting_on_contact_id", contactId);
+  if (projectId) q = q.eq("project_id", projectId);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as { id: string; display_code: string | null; description: string }[];
+}
+
+/**
+ * Complete or cancel a batch of tasks by id. Each one is tried on its own, so
+ * one bad id doesn't stop the rest; the result says what happened to each.
+ * A task that is already closed is reported, not re-closed.
+ */
+export async function closeTasks(
+  ids: string[],
+  action: "complete" | "cancel" = "complete"
+): Promise<{ closed: ClosedTask[]; skipped: { id: string; reason: string }[] }> {
+  const closed: ClosedTask[] = [];
+  const skipped: { id: string; reason: string }[] = [];
+  for (const id of Array.from(new Set(ids))) {
+    const { data: t, error } = await supabase
+      .from("tasks")
+      .select("id, display_code, description, status")
+      .eq("id", id)
+      .maybeSingle();
+    if (error || !t) {
+      skipped.push({ id, reason: error?.message ?? "not found" });
+      continue;
+    }
+    if (t.status !== "open") {
+      skipped.push({ id, reason: `already ${t.status}` });
+      continue;
+    }
+    try {
+      if (action === "complete") await completeTask(id);
+      else await cancelTask(id);
+      closed.push({
+        id,
+        display_code: t.display_code,
+        description: t.description,
+        status: action === "complete" ? "done" : "cancelled",
+      });
+    } catch (e) {
+      skipped.push({ id, reason: e instanceof Error ? e.message : "close failed" });
+    }
+  }
+  return { closed, skipped };
+}

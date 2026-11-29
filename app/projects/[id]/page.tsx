@@ -51,6 +51,7 @@ type CandidateRow = {
   id: string;
   status: string;
   notes: string | null;
+  survey_status: string | null;
   property:
     | {
         id: string;
@@ -160,7 +161,7 @@ export default async function ProjectDetailPage(
     supabase
       .from("project_properties")
       .select(
-        "id, status, notes, property:properties!property_id(id, display_code, address, suite_number)"
+        "id, status, notes, survey_status, property:properties!property_id(id, display_code, address, suite_number)"
       )
       .eq("project_id", id)
       .order("created_at", { ascending: false })
@@ -245,6 +246,12 @@ export default async function ProjectDetailPage(
   ).length;
   const isListing = /^(CS|CL|L|SL)\b/.test(project.project_type ?? "");
 
+  // Property Survey (11/29/2026, migration 042): shown on occupier searches
+  // (TR, BR, LRT — the Search SOP's Load/Adapt cells) and on any deal that
+  // already has survey candidates.
+  const surveyCount = (candidates ?? []).filter((c) => c.survey_status).length;
+  const isOccupierSearch = /^(TR|BR|LRT)\b/.test(project.project_type ?? "") || /^(TR|BR|LRT)-/.test(project.project_code ?? "");
+
   return (
     <div className="p-8 max-w-5xl mx-auto">
       <Link href="/projects" className="text-sm text-blue-600 underline">
@@ -274,6 +281,15 @@ export default async function ProjectDetailPage(
           className="inline-block mb-6 px-3 py-1.5 rounded border border-blue-600 text-blue-700 text-sm"
         >
           Prospect Checklist ({prospectCount} buyer prospect{prospectCount === 1 ? "" : "s"}) →
+        </Link>
+      )}
+
+      {(surveyCount > 0 || isOccupierSearch) && (
+        <Link
+          href={`/projects/${project.id}/survey`}
+          className="inline-block mb-6 ml-2 px-3 py-1.5 rounded border border-teal-600 text-teal-700 dark:text-teal-300 text-sm"
+        >
+          Property Survey ({surveyCount} candidate{surveyCount === 1 ? "" : "s"}) →
         </Link>
       )}
 
