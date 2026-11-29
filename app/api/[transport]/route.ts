@@ -1129,9 +1129,28 @@ server.registerTool(
           "Close a task. action: \"complete\" for work that got done — a recurring task " +
           "spawns its next occurrence automatically. action: \"cancel\" for work that is no " +
           "longer wanted; it keeps the row and its history rather than deleting it, so the " +
-          "record of what was once planned survives. Get the id from list_tasks.",
+          "record of what was once planned survives. id is the task's uuid or its TASK-#### " +
+          "code. To close several at once use complete_tasks. When the task is closing because " +
+          "a reply came in, prefer log_activity with closes_task_ids — it logs the reply and " +
+          "closes the task in one call.",
         inputSchema: {
           id: z.string().min(1),
+          action: z.enum(["complete", "cancel"]),
+        },
+      },
+      async (args) => toolResult(await agentApiPatch("tasks", args))
+    );
+    server.registerTool(
+      "complete_tasks",
+      {
+        title: "Complete or cancel several tasks",
+        description:
+          "Close up to 50 tasks in one call (11/29/2026). ids: uuids or TASK-#### codes. " +
+          "action: complete (done; recurring tasks spawn their next occurrence) or cancel. Each " +
+          "task is closed on its own and reported in closed / skipped (already closed, not " +
+          "found), so one stale id never blocks the rest.",
+        inputSchema: {
+          ids: z.array(z.string().min(1)).min(1).max(50),
           action: z.enum(["complete", "cancel"]),
         },
       },
@@ -1280,7 +1299,12 @@ server.registerTool(
           "share, splits, probability and expected close for the deal — it retires the deal page's " +
           "first-open setup card. Generated, never set: deal_value (gross), expected_value (gross × " +
           "probability), dan_share_value, expected_share_value (share × probability). Splits go to " +
-          "add_commission_participant, payments to create_commission_payment.",
+          "add_commission_participant, payments to create_commission_payment. " +
+          "Occupier search assumptions (migration 042, the survey workbook's yellow cells): " +
+          "survey_budget_annual (the client's annual all-in budget, $; null clears), " +
+          "survey_opex_placeholder ($/SF added to NNN/TBD rents with no listed CAM, default 7), " +
+          "survey_mg_addon ($/SF added to Modified Gross rents, default 2), " +
+          "survey_budget_tolerance_pct (how far over budget still reads Close, default 15).",
         inputSchema: {
           id: z.string().min(1),
           project_code: z.string().optional(),
@@ -1303,6 +1327,10 @@ server.registerTool(
             .optional(),
           dan_share_pct: z.number().optional(),
           mark_setup_done: z.boolean().optional(),
+          survey_budget_annual: z.number().nullable().optional(),
+          survey_opex_placeholder: z.number().optional(),
+          survey_mg_addon: z.number().optional(),
+          survey_budget_tolerance_pct: z.number().optional(),
         },
       },
       async (args) => toolResult(await agentApiPatch("projects", args))
@@ -1480,6 +1508,252 @@ server.registerTool(
       async (args) => toolResult(await agentApiPost("project-properties", args))
     );
 
+    // --- occupier search: survey candidates + listing brokers (migration 042, 11/29/2026) ---
+    const listingAgentArg = z
+      .object({
+        first_name: z.string().optional(),
+        last_name: z.string().optional(),
+        email: z.string().optional(),
+        phone: z.string().optional(),
+        mobile_phone: z.string().optional(),
+        title: z.string().optional(),
+        company_name: z.string().optional(),
+      })
+      .optional();
+    const surveyFieldArgs = {
+      survey_status: z
+        .enum(["candidate", "outreach_sent", "available", "not_available", "on_map", "removed"])
+        .optional(),
+      available_sf: z.number().nullable().optional(),
+      asking_rate: z.number().nullable().optional(),
+      rate_basis: z.string().nullable().optional(),
+      listed_cam: z.number().nullable().optional(),
+      est_annual_cost: z.number().nullable().optional(),
+      status_note: z.string().optional(),
+      notes: z.string().optional(),
+      outreach_sent_on: z.string().optional(),
+      reply_received_on: z.string().optional(),
+      removed_reason: z.string().optional(),
+      pin_no: z.number().int().min(1).optional(),
+    };
+    const SURVEY_FIELDS_TEXT =
+      "Survey fields: survey_status — candidate → outreach_sent → available / not_available → " +
+      "on_map; removed (dropped as not a fit — say why in removed_reason). ONLY agent-confirmed " +
+      "available spaces go on_map. pin_no is assigned automatically the first time a row " +
+      "reaches on_map, in confirmation order, and is NEVER reused or renumbered (a removed pin " +
+      "leaves a gap); pass pin_no only to backfill a map that already exists. available_sf = the " +
+      "SF being evaluated; asking_rate $/SF/yr (low end of a range); rate_basis fs / mg / nnn / " +
+      "tbd (\"Full Service\", \"Plus Utilities\", \"Industrial Gross\", \"NNN\" are also " +
+      "understood); listed_cam $/SF; est_annual_cost ONLY for an agent-confirmed all-in figure — " +
+      "leave it out and the CRM estimates it from the project's survey assumptions (see " +
+      "update_project). status_note = the one-line compact Status for the map popup. Dates " +
+      "YYYY-MM-DD. listing_agent {first_name, last_name, email, phone, title, company_name}: " +
+      "found by email or name, else created with the brokerage, and tied to the property as " +
+      "listing broker (property_contacts) — INTERNAL, never in a client-facing popup.";
+
+    server.registerTool(
+      "bulk_link_project_candidates",
+      {
+        title: "Bulk-link survey candidates to a project",
+        description:
+          "Put an occupier search's candidate spaces on the project in one call (up to 50) — " +
+          "the CoStar pull, the Top 10, or a backfill of a finished survey. For each candidate " +
+          "the property is FOUND OR CREATED by address + suite: reused only on the same " +
+          "normalized address in the same city with the same suite; a new suite in a building " +
+          "already on file is created under it; a same-street-different-city or fuzzy match is " +
+          "NOT reused but reported in possible_duplicates (check and merge_properties if it's the " +
+          "same place). Then it's linked to the project with its survey fields (an existing link " +
+          "is updated, not duplicated). Run with dry_run: true first on a big batch to see what " +
+          "would match vs. be created. project_id takes the uuid or the project code " +
+          "(TR-Nebraska Table). " + SURVEY_FIELDS_TEXT + " Each candidate needs address; city, " +
+          "state (default NE), zip, suite_number, property_type and building_sf are used when " +
+          "creating the property.",
+        inputSchema: {
+          ...provenanceArgs,
+          project_id: z.string().min(1),
+          dry_run: z.boolean().optional(),
+          candidates: z
+            .array(
+              z.object({
+                address: z.string().min(1),
+                suite_number: z.string().optional(),
+                city: z.string().optional(),
+                state: z.string().optional(),
+                zip: z.string().optional(),
+                property_type: z.string().optional(),
+                building_sf: z.number().optional(),
+                ...surveyFieldArgs,
+                listing_agent: listingAgentArg,
+              })
+            )
+            .min(1)
+            .max(50),
+        },
+      },
+      async (args) => toolResult(await agentApiPost("project-candidates", args))
+    );
+    server.registerTool(
+      "list_project_candidates",
+      {
+        title: "List survey candidates on a project",
+        description:
+          "The occupier search for one project: every survey candidate in pin order, with the " +
+          "property, the listing agent asked about it, outreach / reply dates, the compact " +
+          "status, and cost — all_in_psf, est_annual_cost, cost_source (confirmed = the agent's " +
+          "number, estimate = computed), placeholder (which assumption the estimate leaned on) " +
+          "and budget_fit (under / close / over vs. survey_budget_annual). Also returns the " +
+          "project's survey assumptions and a count by survey_status — use it as the Agent " +
+          "Response Tracker. project_id takes the uuid or project code. all: true also returns " +
+          "the project's non-survey property links.",
+        inputSchema: { project_id: z.string().min(1), all: z.boolean().optional() },
+      },
+      async ({ project_id, all }) =>
+        toolResult(await agentApiGet("project-candidates", { project_id, all: all ? "1" : undefined }))
+    );
+    server.registerTool(
+      "update_project_candidate",
+      {
+        title: "Update a survey candidate",
+        description:
+          "Change one survey candidate — when an availability email goes out (survey_status " +
+          "outreach_sent + outreach_sent_on), when the agent replies (available / not_available, " +
+          "reply_received_on, the confirmed rate / basis / est_annual_cost, status_note), when it " +
+          "goes on the map (on_map — assigns the next pin number), or when it's dropped (removed + " +
+          "removed_reason; its pin, if any, is kept and never reused). Identify it by id (from " +
+          "list_project_candidates) or by project_id + property_id (codes accepted). Only fields " +
+          "given change; a number passed as null clears it. listing_agent records the agent who " +
+          "replied (found or created, tied to the property as listing broker); listing_contact_id " +
+          "points at an existing contact instead. When logging the reply itself, use log_activity " +
+          "with closes_task_ids so its follow-up closes. " + SURVEY_FIELDS_TEXT,
+        inputSchema: {
+          id: z.string().optional(),
+          project_id: z.string().optional(),
+          property_id: z.string().optional(),
+          listing_contact_id: z.string().optional(),
+          listing_agent: listingAgentArg,
+          ...surveyFieldArgs,
+        },
+      },
+      async (args) => toolResult(await agentApiPatch("project-candidates", args))
+    );
+    server.registerTool(
+      "link_property_contact",
+      {
+        title: "Link a person/company to a property (listing broker)",
+        description:
+          "Tie a person and/or brokerage to a property in a role — 'listing broker' by default " +
+          "(role is free text: 'listing broker', 'property manager', 'leasing agent', " +
+          "'owner rep', …). Give contact_id, or contact {first_name, last_name, email, phone, " +
+          "title, company_name} to find-or-create the person (same email, or a strong name " +
+          "match, is reused; blanks on an existing contact are filled, nothing is overwritten), " +
+          "and/or entity_id or company_name for the brokerage. One row per person per role per " +
+          "property — calling again refreshes it (last_confirmed_on, notes). Codes accepted for " +
+          "ids. INTERNAL: listing broker info never goes in anything client-facing.",
+        inputSchema: {
+          ...provenanceArgs,
+          property_id: z.string().min(1),
+          contact_id: z.string().optional(),
+          contact: listingAgentArg,
+          entity_id: z.string().optional(),
+          company_name: z.string().optional(),
+          role: z.string().optional(),
+          notes: z.string().optional(),
+          last_confirmed_on: z.string().optional(),
+          is_current: z.boolean().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPost("property-contacts", args))
+    );
+    server.registerTool(
+      "list_property_contacts",
+      {
+        title: "List property contacts (listing brokers)",
+        description:
+          "Who is tied to a property and how — listing brokers first. Filter by property_id " +
+          "(who lists this?), contact_id (what does this agent list?) or entity_id (what does " +
+          "this brokerage list?); codes accepted. current: true skips past brokers.",
+        inputSchema: {
+          property_id: z.string().optional(),
+          contact_id: z.string().optional(),
+          entity_id: z.string().optional(),
+          current: z.boolean().optional(),
+        },
+      },
+      async ({ property_id, contact_id, entity_id, current }) =>
+        toolResult(
+          await agentApiGet("property-contacts", {
+            property_id,
+            contact_id,
+            entity_id,
+            current: current ? "1" : undefined,
+          })
+        )
+    );
+    server.registerTool(
+      "update_property_contact",
+      {
+        title: "Update or remove a property contact link",
+        description:
+          "Change a property_contacts link by id (from list_property_contacts): role, notes, " +
+          "last_confirmed_on, or is_current: false when the broker no longer represents the " +
+          "property (keeps the history — the usual case). delete: true removes a link made in " +
+          "error.",
+        inputSchema: {
+          id: z.string().min(1),
+          role: z.string().optional(),
+          notes: z.string().optional(),
+          last_confirmed_on: z.string().optional(),
+          is_current: z.boolean().optional(),
+          delete: z.boolean().optional(),
+        },
+      },
+      async ({ delete: del, ...rest }) =>
+        toolResult(
+          del
+            ? await agentApiDelete("property-contacts", { id: rest.id })
+            : await agentApiPatch("property-contacts", rest)
+        )
+    );
+    server.registerTool(
+      "add_sop_matrix_row",
+      {
+        title: "Add a new SOP row to the routing matrix",
+        description:
+          "Add a genuinely NEW SOP to the get_sop_checklist routing matrix (Section 4 of the " +
+          "New Project Setup SOP) — one cell per engagement type in one call, so a new SOP " +
+          "never needs the Agent API token or the SQL editor (11/29/2026). default_status " +
+          "applies to every type; cells overrides individual types, e.g. {TR: {status: " +
+          "\"Load\"}, BR: {status: \"Adapt\", note: \"price/cap, not rent\"}}. A variant of an " +
+          "existing SOP is NOT a new row — use update_sop_matrix on its cell. After adding, set " +
+          "source_doc_last_updated / mark_synced with update_sop_matrix.",
+        inputSchema: {
+          sop_name: z.string().min(1),
+          sop_filename: z.string().optional(),
+          sort_order: z.number().optional(),
+          default_status: z.string().min(1),
+          cells: z
+            .record(z.string(), z.object({ status: z.string().optional(), note: z.string().optional() }))
+            .optional(),
+        },
+      },
+      async ({ sop_name, sop_filename, sort_order, default_status, cells }) => {
+        const created = await agentApiPost("sop-matrix", {
+          sop_name,
+          sop_filename,
+          sort_order,
+          status: default_status,
+          all_types: true,
+        });
+        if (!created.ok || !cells) return toolResult(created);
+        const overrides: Record<string, unknown>[] = [];
+        for (const [project_type, cell] of Object.entries(cells)) {
+          const r = await agentApiPatch("sop-matrix", { sop_name, project_type, ...cell });
+          overrides.push({ project_type, ok: r.ok, status: r.status, body: r.ok ? undefined : r.body });
+        }
+        return toolResult({ ...created, body: { created: created.body, overrides } });
+      }
+    );
+
     // --- activity_log ---
     server.registerTool(
       "list_activity_log",
@@ -1520,7 +1794,13 @@ server.registerTool(
           "commitment is queue work, an undated one is a remark. Set waiting_on_contact_id " +
           "when the ball is in someone else's court — the task then lands in the Dashboard's " +
           "Waiting On column instead of Your Move (added 9/24/2026). Pass " +
-          "create_task_from_next_step: false to log the next step without queueing it.",
+          "create_task_from_next_step: false to log the next step without queueing it. " +
+          "LOGGING A REPLY (11/29/2026): pass closes_task_ids (uuids or TASK-#### codes) to " +
+          "complete the follow-ups this reply answers, or close_waiting_tasks: true to complete " +
+          "every open task waiting on contact_id (scoped to project_id when given). Both report " +
+          "closed_tasks. A reply that leaves its follow-up open is how stale tasks pile up — " +
+          "always close it in the same call. A bad task code refuses the whole call (nothing " +
+          "logged).",
         inputSchema: {
           ...provenanceArgs,
           activity_type: z.string().min(1),
@@ -1537,6 +1817,8 @@ server.registerTool(
           create_task_from_next_step: z.boolean().optional(),
           client_visible: z.boolean().optional(),
           source: z.string().optional(),
+          closes_task_ids: z.array(z.string().min(1)).max(50).optional(),
+          close_waiting_tasks: z.boolean().optional(),
         },
       },
       async (args) => toolResult(await agentApiPost("activity-log", args))
@@ -3010,7 +3292,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.24.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.25.0" },
     verboseLogs: true,
   }
 );

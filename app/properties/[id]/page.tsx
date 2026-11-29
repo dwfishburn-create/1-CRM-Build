@@ -136,6 +136,20 @@ type PriceObs = {
 };
 type RefLink = { id: string; label: string; url: string | null; link_type: string | null; notes: string | null };
 
+type PropertyContactRow = {
+  id: string;
+  role: string;
+  is_current: boolean;
+  last_confirmed_on: string | null;
+  first_seen_on: string;
+  notes: string | null;
+  contact:
+    | { id: string; first_name: string | null; last_name: string | null; email: string | null; phone: string | null }
+    | { id: string; first_name: string | null; last_name: string | null; email: string | null; phone: string | null }[]
+    | null;
+  entity: { id: string; name: string } | { id: string; name: string }[] | null;
+};
+
 export default async function PropertyDetailPage(props: PageProps<"/properties/[id]">) {
   const { id } = await props.params;
   const openLog = (await props.searchParams)?.log === "1";
@@ -236,6 +250,18 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
     { data: tasks },
     { data: activity },
   ] = results;
+
+  // Listing brokers and other people tied to this property (migration 042,
+  // 11/29/2026). INTERNAL — never carried into a client-facing map popup.
+  const { data: propertyContacts } = await supabase
+    .from("property_contacts")
+    .select(
+      "id, role, is_current, last_confirmed_on, first_seen_on, notes, contact:contacts!contact_id(id, first_name, last_name, email, phone), entity:entities!entity_id(id, name)"
+    )
+    .eq("property_id", id)
+    .order("is_current", { ascending: false })
+    .order("updated_at", { ascending: false })
+    .returns<PropertyContactRow[]>();
   // Surface any failed query rather than rendering an empty section —
   // an empty list and a broken query otherwise look identical.
   const loadErrors = results
@@ -378,6 +404,41 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
           </ul>
         )}
       </Section>
+
+      {(propertyContacts ?? []).length > 0 && (
+        <Section title="Listing brokers & contacts" count={propertyContacts!.length}>
+          <ul className="text-sm space-y-1">
+            {propertyContacts!.map((pc) => {
+              const c = one(pc.contact);
+              const e = one(pc.entity);
+              return (
+                <li key={pc.id} className={pc.is_current ? "" : "text-gray-500"}>
+                  {c ? (
+                    <Link href={contactHref(c.id)} className="text-blue-600 underline">
+                      {personName(c)}
+                    </Link>
+                  ) : null}
+                  {c && e ? " · " : ""}
+                  {e ? (
+                    <Link href={entityHref(e.id)} className="text-blue-600 underline">
+                      {e.name}
+                    </Link>
+                  ) : null}
+                  <span className="text-gray-500">
+                    {" "}
+                    · {pc.role}
+                    {pc.is_current ? "" : " (former)"}
+                    {c?.email && <> · {c.email}</>}
+                    {c?.phone && <> · {c.phone}</>}
+                    {pc.last_confirmed_on ? <> · confirmed {pc.last_confirmed_on}</> : <> · since {pc.first_seen_on}</>}
+                  </span>
+                  {pc.notes && <div className="text-xs text-gray-500">{pc.notes}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
 
       <LicensePanel propertyId={id} />
 

@@ -242,6 +242,31 @@ export async function PATCH(request: NextRequest) {
     }
   }
 
+  // Survey assumptions (migration 042, 11/29/2026) — the workbook's yellow
+  // cells, so the CRM can cost candidates the same way. Budget can be cleared;
+  // the other three have defaults ($7.00 opex, $2.00 MG add-on, 15%) and can't.
+  for (const field of [
+    "survey_budget_annual",
+    "survey_opex_placeholder",
+    "survey_mg_addon",
+    "survey_budget_tolerance_pct",
+  ] as const) {
+    if (!(field in body)) continue;
+    const raw = body[field];
+    if (raw === null || raw === "") {
+      if (field !== "survey_budget_annual") {
+        return NextResponse.json({ error: `${field} can't be cleared — give a number.` }, { status: 400 });
+      }
+      updatePayload[field] = null;
+      continue;
+    }
+    const num = Number(raw);
+    if (Number.isNaN(num) || num < 0) {
+      return NextResponse.json({ error: `${field} must be a number ≥ 0.` }, { status: 400 });
+    }
+    updatePayload[field] = num;
+  }
+
   const pipelineError = pipelineFields(body, updatePayload);
   if (pipelineError) {
     return NextResponse.json({ error: pipelineError }, { status: 400 });
@@ -253,7 +278,7 @@ export async function PATCH(request: NextRequest) {
         error:
           "Provide at least one field to update: " +
           [...stringFields, ...numericFields].join(", ") +
-          ", result, result_date, result_note, fee_basis, dan_share_pct, mark_setup_done.",
+          ", result, result_date, result_note, fee_basis, dan_share_pct, mark_setup_done, survey_budget_annual, survey_opex_placeholder, survey_mg_addon, survey_budget_tolerance_pct.",
       },
       { status: 400 }
     );

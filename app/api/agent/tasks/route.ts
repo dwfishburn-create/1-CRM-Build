@@ -3,9 +3,11 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { nextDisplayCode } from "@/lib/displayCode";
+import { resolveRecordId } from "@/lib/resolveRecordId";
 import {
   bumpTask,
   cancelTask,
+  closeTasks,
   completeTask,
   TASK_EDITABLE_FIELDS,
   updateTask,
@@ -146,11 +148,38 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const id = String(body.id || "").trim();
+  const rawId = String(body.id || "").trim();
   const action = String(body.action || "").trim();
 
-  if (!id) {
-    return NextResponse.json({ error: "id is required." }, { status: 400 });
+  // Batch close (11/29/2026): { ids: [...], action: "complete" | "cancel" }.
+  // Each id may be a uuid or a TASK-#### code; each is closed on its own and
+  // reported, so one stale id doesn't block the rest.
+  if (Array.isArray(body.ids)) {
+    if (action !== "complete" && action !== "cancel") {
+      return NextResponse.json(
+        { error: 'With ids, action must be "complete" or "cancel".' },
+        { status: 400 }
+      );
+    }
+    const raw = (body.ids as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean);
+    if (raw.length === 0 || raw.length > 50) {
+      return NextResponse.json({ error: "ids must list 1–50 tasks." }, { status: 400 });
+    }
+    const resolved: string[] = [];
+    const unresolved: { id: string; reason: string }[] = [];
+    for (const v of raw) {
+      try {
+        resolved.push(await resolveRecordId("tasks", v));
+      } catch (e) {
+        unresolved.push({ id: v, reason: e instanceof Error ? e.message : "not found" });
+      }
+    }
+    const result = await closeTasks(resolved, action);
+    return NextResponse.json({ ...result, skipped: [...unresolved, ...result.skipped] });
+  }
+
+  if (!rawId) {
+    return NextResponse.json({ error: "id (or ids) is required." }, { status: 400 });
   }
   if (!["complete", "cancel", "update", "bump"].includes(action)) {
     return NextResponse.json(
@@ -160,6 +189,9 @@ export async function PATCH(request: NextRequest) {
   }
 
   try {
+    // TASK-0303 works as well as the uuid (11/29/2026 — complete_task used to
+    // reject display codes).
+    const id = await resolveRecordId("tasks", rawId);
     if (action === "complete") {
       await completeTask(id);
       return NextResponse.json({ ok: true });
