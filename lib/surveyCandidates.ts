@@ -24,8 +24,8 @@ import {
 // Matching is deliberately conservative. A property is reused only on an exact
 // normalized address in the same city (or the same parcel); "same street,
 // different city" (the Coventry case) and fuzzy matches are reported, never
-// silently reused. A person is reused on the same email, or on a block-level
-// name match from find_similar_contacts.
+// silently reused. A person is reused on the same email or the same full name
+// only (12/1/2026 fix).
 
 export type CandidateInput = {
   address: string;
@@ -225,8 +225,14 @@ export async function findOrCreateContact(
     if (hit) return fillAndReturn(hit, a, await entityFor());
   }
 
-  // 2. name match strong enough to block a create
-  if (first || last) {
+  // 2. the SAME full name only. Not find_similar_contacts' block-level match:
+  // it treats "same last name, same first initial" (Mitch / Mitchell) as a
+  // block, which on 12/1/2026 reused Arianne Bennett (a restaurant CEO) for
+  // Andrew Bennett, a Lund listing agent. Blocking a create is right for a
+  // human at a form; silently reusing a record isn't. Near misses are left
+  // alone — a duplicate is cheaper to merge than a wrong link is to find.
+  if (first && last) {
+    const want = `${first} ${last}`.toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
     const near = await findNearMatches("find_similar_contacts", {
       p_first: first,
       p_last: last,
@@ -234,14 +240,16 @@ export async function findOrCreateContact(
       p_limit: 5,
     });
     if (near.ok) {
-      const hit = blockingMatches(near.candidates)[0];
+      const hit = near.candidates.find(
+        (c) => String(c.name ?? "").toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim() === want
+      );
       if (hit) {
         const { data } = await supabase
           .from("contacts")
           .select("id, display_code, entity_id, phone")
           .eq("id", hit.id)
           .maybeSingle();
-        if (data) return fillAndReturn(data, a, await entityFor(), `matched by name (${hit.reason})`);
+        if (data) return fillAndReturn(data, a, await entityFor(), "matched by exact name");
       }
     }
   }

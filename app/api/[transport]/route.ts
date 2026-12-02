@@ -1548,7 +1548,7 @@ server.registerTool(
       "leave it out and the CRM estimates it from the project's survey assumptions (see " +
       "update_project). status_note = the one-line compact Status for the map popup. Dates " +
       "YYYY-MM-DD. listing_agent {first_name, last_name, email, phone, title, company_name}: " +
-      "found by email or name, else created with the brokerage, and tied to the property as " +
+      "found by email or exact full name, else created with the brokerage, and tied to the property as " +
       "listing broker (property_contacts) — INTERNAL, never in a client-facing popup.";
 
     server.registerTool(
@@ -1644,8 +1644,8 @@ server.registerTool(
           "Tie a person and/or brokerage to a property in a role — 'listing broker' by default " +
           "(role is free text: 'listing broker', 'property manager', 'leasing agent', " +
           "'owner rep', …). Give contact_id, or contact {first_name, last_name, email, phone, " +
-          "title, company_name} to find-or-create the person (same email, or a strong name " +
-          "match, is reused; blanks on an existing contact are filled, nothing is overwritten), " +
+          "title, company_name} to find-or-create the person (same email, or the same full name, " +
+          "is reused; blanks on an existing contact are filled, nothing is overwritten), " +
           "and/or entity_id or company_name for the brokerage. One row per person per role per " +
           "property — calling again refreshes it (last_confirmed_on, notes). Codes accepted for " +
           "ids. INTERNAL: listing broker info never goes in anything client-facing.",
@@ -3292,7 +3292,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.25.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.25.1" },
     verboseLogs: true,
   }
 );
