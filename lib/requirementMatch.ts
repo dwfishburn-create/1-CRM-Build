@@ -1,8 +1,10 @@
 import { supabase } from "./supabase";
 import { nextDisplayCode } from "./displayCode";
 import { todayCentral } from "./centralDate";
+import { sendIndex, sendLabel, type SendStatus } from "./matchSends";
 import {
   compareMatches,
+  sidesOf,
   scoreMatch,
   type MatchListing,
   type MatchProperty,
@@ -23,28 +25,40 @@ export const MATCH_TASK_CATEGORY = "listing_match";
 const REQ_COLUMNS =
   "id, display_code, status, deal_type, property_type, sides, asset_classes, target_markets, outside_markets, size_min, size_max, " +
   "acres_min, acres_max, budget_min, budget_max, cap_rate_min, tenancy_types, credit_floor, min_term_years, " +
-  "exchange_1031, exchange_identify_by, exchange_close_by, priority, details";
+  "exchange_1031, exchange_identify_by, exchange_close_by, retail_subtypes, investment_profile, priority, details";
 
 const PROP_COLUMNS =
-  "id, display_code, address, suite_number, city, state, county, property_type, building_sf, land_acres, market_status";
+  "id, display_code, address, suite_number, city, state, county, property_type, building_sf, land_acres, market_status, " +
+  "retail_subtype, sale_watch";
 
 const LISTING_COLUMNS =
   "property_id, listing_type, status, asking_price, asking_rate, rate_basis, sf, cap_rate, noi, tenancy_type, " +
   "tenant_credit, term_remaining_years, land_acres, last_observed_on, is_dan_listing, is_cbre";
 
 export type ReqRow = MatchRequirement & { priority: string | null; details: string | null };
-export type PropRow = MatchProperty & { suite_number: string | null };
+export type PropRow = MatchProperty & { suite_number: string | null; sale_watch?: string | null };
+
+/** Migration 044: an investor-only requirement (no owner-user or developer side). */
+function investorOnly(r: Pick<ReqRow, "sides" | "deal_type">): boolean {
+  const s = sidesOf(r);
+  return s.includes("investor") && !s.some((x) => x === "buyer" || x === "developer" || x === "tenant");
+}
+
+/** Already sent? (migration 044) — "Sent 9/30 — no response". */
+export type SentInfo = (SendStatus & { label: string }) | null;
 type ListingRow = MatchListing & { property_id: string; is_dan_listing: boolean; is_cbre: boolean };
 
 export type Party = { contact_id: string | null; entity_id: string | null; name: string };
 
 export type RequirementMatch = MatchResult & {
+  sent: SentInfo;
   requirement: Pick<ReqRow, "id" | "display_code" | "status" | "deal_type" | "property_type" | "priority">;
   parties: Party[];
   label: string;
 };
 
 export type PropertyMatch = MatchResult & {
+  sent: SentInfo;
   property: PropRow;
   listing: (MatchListing & { is_dan_listing: boolean; is_cbre: boolean }) | null;
 };
@@ -122,6 +136,7 @@ export async function matchesForProperty(propertyId: string): Promise<{
   const listings = (listRes.data ?? []) as unknown as ListingRow[];
   const reqs = (reqRes.data ?? []) as unknown as ReqRow[];
   const parties = await partiesFor(reqs.map((r) => r.id));
+  const sends = await sendIndex({ propertyIds: [propertyId] });
   const today = todayCentral();
 
   const matches: RequirementMatch[] = [];
@@ -129,8 +144,10 @@ export async function matchesForProperty(propertyId: string): Promise<{
     const m = bestFor(req, property, listings, today);
     if (!m || m.score === null || m.met.length === 0) continue;
     const ps = parties.get(req.id) ?? [];
+    const sent = sends.get(`${req.id}|${propertyId}`);
     matches.push({
       ...m,
+      sent: sent ? { ...sent, label: sendLabel(sent) } : null,
       requirement: {
         id: req.id,
         display_code: req.display_code,
@@ -201,7 +218,18 @@ export async function matchesForRequirement(
   }
 
   let props: PropRow[];
-  if (opts.includeOffMarket) {
+  if (opts.includeOffMarket && investorOnly(requirement)) {
+    const ids = [...listingsByProp.keys()];
+    const [a, b] = await Promise.all([
+      ids.length ? supabase.from("properties").select(PROP_COLUMNS).in("id", ids) : Promise.resolve({ data: [], error: null }),
+      supabase.from("properties").select(PROP_COLUMNS).not("sale_watch", "is", null).limit(2000),
+    ]);
+    if (a.error) throw new Error(a.error.message);
+    if (b.error) throw new Error(b.error.message);
+    const seen = new Map<string, PropRow>();
+    for (const p of [...((a.data ?? []) as unknown as PropRow[]), ...((b.data ?? []) as unknown as PropRow[])]) seen.set(p.id, p);
+    props = [...seen.values()];
+  } else if (opts.includeOffMarket) {
     props = await allProperties();
   } else {
     const ids = [...listingsByProp.keys()];
@@ -217,16 +245,24 @@ export async function matchesForRequirement(
   }
 
   const today = todayCentral();
+  const sends = await sendIndex({ requirementIds: [requirement.id] });
+  const invOnly = investorOnly(requirement);
   const listed: PropertyMatch[] = [];
   const off: PropertyMatch[] = [];
   for (const p of props) {
     const ls = listingsByProp.get(p.id) ?? [];
     const m = bestFor(requirement, p, ls, today);
     if (!m || m.score === null || m.met.length === 0) continue;
+    // Investor-only buyers (migration 044, design G5): an "off-market fit" is
+    // only a watch-list property — not every retail record or the tenant-rep
+    // survey spaces marked on_market with no sale listing.
+    if (invOnly && m.lane === "off_market" && !p.sale_watch) continue;
     const isListed = m.lane !== "off_market" || p.market_status === "on_market";
     const used = ls.find((l) => l.listing_type === m.listing_type) ?? null;
+    const sent = sends.get(`${requirement.id}|${p.id}`);
     const row: PropertyMatch = {
       ...m,
+      sent: sent ? { ...sent, label: sendLabel(sent) } : null,
       property: p,
       listing: used
         ? { ...used, is_dan_listing: used.is_dan_listing, is_cbre: used.is_cbre }
@@ -274,6 +310,10 @@ export async function createMatchTasks(propertyId: string, opts: { dryRun?: bool
 
   for (const m of matches) {
     if (!m.strong || m.lane === "off_market") continue;
+    if (m.sent) {
+      results.push({ requirement: m.label, pct: m.pct, action: "skipped", reason: `already sent (${m.sent.label})` });
+      continue;
+    }
     const listing = listings.find((l) => l.listing_type === m.listing_type);
     const observed = listing?.last_observed_on ?? null;
 

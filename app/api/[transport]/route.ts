@@ -223,6 +223,12 @@ const requirementCriteriaArgs = {
   exchange_identify_by: z.string().optional(),
   exchange_close_by: z.string().optional(),
   outside_markets: z.boolean().optional(),
+  // migration 044 (12/5/2026, Investment Sales Matching)
+  retail_subtypes: z
+    .array(z.enum(["anchored_center", "unanchored_strip", "single_tenant_nnn", "pad", "freestanding", "mixed_use_retail"]))
+    .optional(),
+  investment_profile: z.array(z.enum(["stabilized", "value_add", "redevelopment"])).optional(),
+  price_basis_note: z.string().optional(),
 };
 const REQUIREMENT_CRITERIA_TEXT =
   "MATCHING CRITERIA (migration 037, 11/14/2026) — what find_requirement_matches scores against: " +
@@ -236,8 +242,17 @@ const REQUIREMENT_CRITERIA_TEXT =
   "exchange_close_by (YYYY-MM-DD), outside_markets (true = the party wants markets outside " +
   "Dan's four, e.g. Des Moines or national; market then scores as a miss on properties inside " +
   "them — migration 038). A requirement that states acres_min/acres_max is only a strong match " +
-  "when the listing's acres are known and in range. Set only what the party actually said — a blank criterion " +
-  "is not scored. Always set sides, asset_classes and target_markets on a new requirement.";
+  "when the listing's acres are known and in range. INVESTOR CRITERIA (migration 044, 12/5/2026): " +
+  "retail_subtypes (anchored_center, unanchored_strip, single_tenant_nnn, pad, freestanding, mixed_use_retail — " +
+  "scored against the property's retail_subtype, or read from its property_type text), investment_profile " +
+  "(stabilized, value_add, redevelopment — scored against the listing: vacant/value-add tenancy reads as " +
+  "value_add, leased with a cap rate or NOI as stabilized), price_basis_note (free text, not scored). An " +
+  "investor-only requirement is never strong on a VACANT listing unless investment_profile includes value_add " +
+  "or redevelopment, and its off-market fits are watch-list properties only (set_sale_watch). Setting " +
+  "exchange_1031 with exchange_identify_by / exchange_close_by on an active requirement keeps one dated task " +
+  "per date (category exchange_1031; the response reports exchange_tasks). Set only what the party actually " +
+  "said — a blank criterion is not scored; record an inferred number in details, not in a criterion. Always " +
+  "set sides, asset_classes and target_markets on a new requirement.";
 
 const REQUIREMENT_SIGNAL_TEXT =
   "Expansion-signal fields (10/13/2026): confidence — exactly one of high, medium, low — how " +
@@ -2384,8 +2399,10 @@ server.registerTool(
           "Move task (category listing_match) per strong match on a live listing — de-duplicated, so " +
           "safe to re-run; dry_run previews. With requirement_id instead: the listed properties " +
           "scored against that requirement; include_off_market adds the top 25 strong off-market " +
-          "fits (slower — scores every property). Report met/missed/unknown in Claude's words; " +
-          "never message a party from here.",
+          "fits (slower — scores every property). Each match carries sent (null, or the latest " +
+          "send to that party: label like 'Sent 9/30 by Mark Seger — no response') — don't re-suggest " +
+          "a sent match as new, and create_tasks skips them. Report met/missed/unknown in Claude's " +
+          "words; never message a party from here — log a send Dan made with log_match_send.",
         inputSchema: {
           property_id: z.string().optional(),
           requirement_id: z.string().optional(),
@@ -2554,7 +2571,7 @@ server.registerTool(
       {
         title: "Update requirement",
         description:
-          "Update one or more fields on an EXISTING requirement by id — deal_type, " +
+          "Update one or more fields on an EXISTING requirement by id (uuid or REQ-####) — deal_type, " +
           "property_type, target_location, timeline, status (active/on_hold/fulfilled/dead), " +
           "priority, details, source (strings), and size_min, size_max, budget_min, budget_max " +
           "(numbers). Only the fields provided are changed; omitted fields are left as-is. Pass " +
@@ -2583,6 +2600,207 @@ server.registerTool(
         },
       },
       async (args) => toolResult(await agentApiPatch("requirements", args))
+    );
+
+    // --- investment sales (migration 044, 12/5/2026) ---
+    server.registerTool(
+      "bulk_create_requirements",
+      {
+        title: "Bulk create requirements (investor roster)",
+        description:
+          "Load up to 50 investor buyer requirements at once — one per investor or buyer group (Dan's 12/5/2026 " +
+          "call: investor buyers live in Requirements). ALWAYS run dry_run: true first and show Dan the " +
+          "results. Each row: first_name, last_name, email, phone, title (the person), group_name (the buyer " +
+          "group / entity), plus any create_requirement field — sides defaults to [investor], asset_classes to " +
+          "[retail], deal_type to 'Buy — investment'. A person is reused only on the same email or exact full " +
+          "name, a group only on the exact name (the 12/1 PR #24 rule); after a real load check every " +
+          "'matched' outcome. A party that already has an active/on-hold investor requirement is skipped " +
+          "unless allow_duplicates. Set only criteria the buyer actually stated. " + REQUIREMENT_CRITERIA_TEXT,
+        inputSchema: {
+          rows: z
+            .array(
+              z
+                .object({
+                  row: z.union([z.number(), z.string()]).optional(),
+                  first_name: z.string().optional(),
+                  last_name: z.string().optional(),
+                  email: z.string().optional(),
+                  phone: z.string().optional(),
+                  title: z.string().optional(),
+                  group_name: z.string().optional(),
+                  ...requirementSignalArgs,
+                  ...requirementCriteriaArgs,
+                  deal_type: z.string().optional(),
+                  property_type: z.string().optional(),
+                  budget_min: z.number().optional(),
+                  budget_max: z.number().optional(),
+                  size_min: z.number().optional(),
+                  size_max: z.number().optional(),
+                  target_location: z.string().optional(),
+                  timeline: z.string().optional(),
+                  status: z.enum(["active", "on_hold", "fulfilled", "dead"]).optional(),
+                  priority: z.string().optional(),
+                  details: z.string().optional(),
+                  source: z.string().optional(),
+                })
+                .passthrough()
+            )
+            .min(1)
+            .max(50),
+          dry_run: z.boolean().optional(),
+          allow_duplicates: z.boolean().optional(),
+          source_system: z.string().optional(),
+          source_batch_id: z.string().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPost("requirements/bulk", args))
+    );
+    server.registerTool(
+      "list_investor_roster",
+      {
+        title: "List investor roster",
+        description:
+          "Every investor requirement (sides includes investor), active and on-hold by default, with its party " +
+          "(group, person, email, phone), criteria, and send counts (sends, last_sent_on, responses). The same " +
+          "rows as the Investment Sales page's roster export. include_closed adds fulfilled/dead.",
+        inputSchema: { include_closed: z.boolean().optional() },
+      },
+      async ({ include_closed }) =>
+        toolResult(await agentApiGet("requirements/bulk", { include_closed: include_closed ? "1" : undefined }))
+    );
+    server.registerTool(
+      "log_match_send",
+      {
+        title: "Log a match send",
+        description:
+          "Record that an offering was sent to a requirement's party (migration 044). requirement_id (uuid or " +
+          "REQ-####) plus property_id (uuid or PROP-####) — or offering_label for an offering not in the CRM " +
+          "yet. contact_id = who received it. sent_by = who actually sent it: 'Dan', or a colleague such as " +
+          "'Mark Seger (CBRE Capital Markets)' — record it truthfully, the relationship matters. sent_on " +
+          "YYYY-MM-DD (default today, Central). channel: email, call, om_link, in_person, text, other. " +
+          "response defaults to no_response (others: interested, requested_info, toured, offer, passed — with " +
+          "pass_reason price, location, tenancy, size, timing, other). activity_id links the activity row " +
+          "(uuid or LOG-####). The same requirement + offering + recipient again is a re-send (sent_on moves). " +
+          "A no_response send to an active requirement gets ONE Waiting On task (category " +
+          "match_send_followup) due 7 business days out; logging any other response completes it. Never " +
+          "sends anything — it records what Dan or a colleague already sent. dry_run previews.",
+        inputSchema: {
+          requirement_id: z.string().min(1),
+          property_id: z.string().optional(),
+          offering_label: z.string().optional(),
+          contact_id: z.string().optional(),
+          sent_on: z.string().optional(),
+          sent_by: z.string().optional(),
+          channel: z.enum(["email", "call", "om_link", "in_person", "text", "other"]).optional(),
+          response: z.enum(["no_response", "interested", "requested_info", "toured", "offer", "passed"]).optional(),
+          response_on: z.string().optional(),
+          response_note: z.string().optional(),
+          pass_reason: z.enum(["price", "location", "tenancy", "size", "timing", "other"]).optional(),
+          activity_id: z.string().optional(),
+          dry_run: z.boolean().optional(),
+          source_system: z.string().optional(),
+          source_record_id: z.string().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPost("requirement-match-sends", args))
+    );
+    server.registerTool(
+      "update_match_send",
+      {
+        title: "Update a match send (log the response)",
+        description:
+          "Log the buyer's answer on a send (id = uuid or SEND-####): response (no_response, interested, " +
+          "requested_info, toured, offer, passed), response_on (default today), response_note, pass_reason " +
+          "(price, location, tenancy, size, timing, other — when passed; use it to sharpen the requirement). " +
+          "Also channel, sent_on, sent_by corrections. Any response other than no_response completes the " +
+          "follow-up task.",
+        inputSchema: {
+          id: z.string().min(1),
+          response: z.enum(["no_response", "interested", "requested_info", "toured", "offer", "passed"]).optional(),
+          response_on: z.string().optional(),
+          response_note: z.string().optional(),
+          pass_reason: z.enum(["price", "location", "tenancy", "size", "timing", "other"]).nullable().optional(),
+          channel: z.enum(["email", "call", "om_link", "in_person", "text", "other"]).optional(),
+          sent_on: z.string().optional(),
+          sent_by: z.string().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPatch("requirement-match-sends", args))
+    );
+    server.registerTool(
+      "list_match_sends",
+      {
+        title: "List match sends",
+        description:
+          "Offerings sent to requirement parties and their responses, newest first. Filter by requirement_id, " +
+          "property_id, contact_id (uuids or display codes) or response.",
+        inputSchema: {
+          ...limitArg,
+          requirement_id: z.string().optional(),
+          property_id: z.string().optional(),
+          contact_id: z.string().optional(),
+          response: z.enum(["no_response", "interested", "requested_info", "toured", "offer", "passed"]).optional(),
+        },
+      },
+      async ({ limit, ...rest }) => toolResult(await agentApiGet("requirement-match-sends", { limit: limit?.toString(), ...rest }))
+    );
+    server.registerTool(
+      "set_sale_watch",
+      {
+        title: "Set seller watch on a property",
+        description:
+          "Flag a property as a likely seller (migration 044; Dan's 12/5/2026 call — sellers are a watch flag " +
+          "on the property, not a project). property_id = uuid or PROP-####. sale_watch: a (likely seller " +
+          "within 12 months), b (worth a call), c (watching), or null to clear. sale_watch_reason: why " +
+          "(holding period, loan maturity, estate, vacancy, what the owner said). sale_watch_review_on " +
+          "YYYY-MM-DD: the CRM keeps ONE open review task (category sale_watch) due that day while the " +
+          "property isn't in an active CS project — don't create it yourself. retail_subtype can be set here " +
+          "too (anchored_center, unanchored_strip, single_tenant_nnn, pad, freestanding, mixed_use_retail). " +
+          "What the owner actually says belongs in create_owner_signal, not the reason. Refused for an owner " +
+          "marked do-not-solicit (a colleague's client). Only fields given are changed.",
+        inputSchema: {
+          property_id: z.string().min(1),
+          sale_watch: z.enum(["a", "b", "c"]).nullable().optional(),
+          sale_watch_reason: z.string().nullable().optional(),
+          sale_watch_since: z.string().nullable().optional(),
+          sale_watch_review_on: z.string().nullable().optional(),
+          retail_subtype: z
+            .enum(["anchored_center", "unanchored_strip", "single_tenant_nnn", "pad", "freestanding", "mixed_use_retail"])
+            .nullable()
+            .optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPost("sale-watch", args))
+    );
+    server.registerTool(
+      "list_sale_watch",
+      {
+        title: "List seller watch",
+        description:
+          "Watch-list properties (likely sellers), tier A first, then by review date — each with its current " +
+          "owner and latest owner signal. Filter by tier (a, b, c). Owner signals are confidential: never in " +
+          "anything client-facing.",
+        inputSchema: { ...limitArg, tier: z.enum(["a", "b", "c"]).optional() },
+      },
+      async ({ limit, tier }) => toolResult(await agentApiGet("sale-watch", { limit: limit?.toString(), tier }))
+    );
+    server.registerTool(
+      "start_cs_pursuit",
+      {
+        title: "Start a CS pursuit from a watched property",
+        description:
+          "When there's a real seller conversation on a watch-list property, create its CS project at Pursuit " +
+          "(10%): client = the current owner, the property linked, the watch review task closed. project_code " +
+          "defaults to 'CS-<address>'. Refused if the owner is a colleague's client or the property is already " +
+          "in an active CS project. Run dry_run: true first and confirm with Dan — it adds a deal to /pipeline.",
+        inputSchema: {
+          property_id: z.string().min(1),
+          project_code: z.string().optional(),
+          note: z.string().optional(),
+          dry_run: z.boolean().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPost("sale-watch/pursuit", args))
     );
 
     // --- retail tenant directory (migration 026, 10/13/2026) ---
@@ -3367,7 +3585,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.26.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.27.0" },
     verboseLogs: true,
   }
 );

@@ -1,4 +1,11 @@
-import { ASSET_CLASSES, CREDIT_LEVELS, SIDES, TENANCY_TYPES } from "@/lib/requirementCriteria";
+import {
+  ASSET_CLASSES,
+  CREDIT_LEVELS,
+  INVESTMENT_PROFILES,
+  RETAIL_SUBTYPES,
+  SIDES,
+  TENANCY_TYPES,
+} from "@/lib/requirementCriteria";
 import type { Choice } from "@/lib/retailBrands";
 
 // Matching criteria inputs (11/14/2026, migration 037 — Phase 4 buyer
@@ -19,6 +26,9 @@ export type CriteriaValues = {
   outside_markets?: boolean | null;
   exchange_identify_by?: string | null;
   exchange_close_by?: string | null;
+  retail_subtypes?: string[] | null;
+  investment_profile?: string[] | null;
+  price_basis_note?: string | null;
 };
 
 function Checks({ name, list, values, legend }: { name: string; list: Choice[]; values: string[]; legend: string }) {
@@ -84,6 +94,16 @@ export function CriteriaFields({ v = {}, input }: { v?: CriteriaValues; input: s
             </option>
           ))}
         </select>
+      </label>
+      <div className="col-span-3">
+        <Checks name="retail_subtypes" list={RETAIL_SUBTYPES} values={v.retail_subtypes ?? []} legend="Retail type (investors)" />
+      </div>
+      <div>
+        <Checks name="investment_profile" list={INVESTMENT_PROFILES} values={v.investment_profile ?? []} legend="Profile" />
+      </div>
+      <label className="col-span-4 text-xs text-gray-600 dark:text-gray-400">
+        How they pay / finance (not scored)
+        <input name="price_basis_note" defaultValue={v.price_basis_note ?? ""} placeholder="all cash, 65% LTV …" className={`${input} w-full`} />
       </label>
       <label className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-2 pb-2">
         <input type="checkbox" name="exchange_1031" defaultChecked={!!v.exchange_1031} />

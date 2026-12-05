@@ -40,6 +40,23 @@ export const TENANCY_TYPES: Choice[] = [
   { value: "ground_lease", label: "Ground lease" },
 ];
 
+// Migration 044 (12/5/2026, Investment Sales Matching): retail product and
+// investment profile for investor buyers. Same lists as the CHECK constraints.
+export const RETAIL_SUBTYPES: Choice[] = [
+  { value: "anchored_center", label: "Anchored center" },
+  { value: "unanchored_strip", label: "Unanchored strip" },
+  { value: "single_tenant_nnn", label: "Single-tenant NNN" },
+  { value: "pad", label: "Pad" },
+  { value: "freestanding", label: "Freestanding" },
+  { value: "mixed_use_retail", label: "Mixed-use retail" },
+];
+
+export const INVESTMENT_PROFILES: Choice[] = [
+  { value: "stabilized", label: "Stabilized" },
+  { value: "value_add", label: "Value-add" },
+  { value: "redevelopment", label: "Redevelopment" },
+];
+
 /** Highest first — rank is used for the credit floor comparison. */
 export const CREDIT_LEVELS: Choice[] = [
   { value: "investment_grade", label: "Investment grade" },
@@ -61,6 +78,9 @@ export const CRITERIA_FIELDS = [
   "exchange_1031",
   "exchange_identify_by",
   "exchange_close_by",
+  "retail_subtypes",
+  "investment_profile",
+  "price_basis_note",
 ] as const;
 
 function parseNum(field: string, raw: unknown): number | null {
@@ -87,6 +107,9 @@ export function parseCriteriaFields(input: Record<string, unknown>): Record<stri
   if (has("sides")) out.sides = parseChoiceArray(SIDES, "sides", input.sides);
   if (has("asset_classes")) out.asset_classes = parseChoiceArray(ASSET_CLASSES, "asset_classes", input.asset_classes);
   if (has("tenancy_types")) out.tenancy_types = parseChoiceArray(TENANCY_TYPES, "tenancy_types", input.tenancy_types);
+  if (has("retail_subtypes")) out.retail_subtypes = parseChoiceArray(RETAIL_SUBTYPES, "retail_subtypes", input.retail_subtypes);
+  if (has("investment_profile")) out.investment_profile = parseChoiceArray(INVESTMENT_PROFILES, "investment_profile", input.investment_profile);
+  if (has("price_basis_note")) out.price_basis_note = String(input.price_basis_note ?? "").trim() || null;
   if (has("credit_floor")) out.credit_floor = parseChoice(CREDIT_LEVELS, "credit_floor", input.credit_floor);
   for (const k of ["acres_min", "acres_max", "cap_rate_min", "min_term_years"] as const) {
     if (has(k)) out[k] = parseNum(k, input[k]);
@@ -110,6 +133,9 @@ export function criteriaFromForm(fd: FormData): Record<string, unknown> {
     sides: fd.getAll("sides").map(String),
     asset_classes: fd.getAll("asset_classes").map(String),
     tenancy_types: fd.getAll("tenancy_types").map(String),
+    retail_subtypes: fd.getAll("retail_subtypes").map(String),
+    investment_profile: fd.getAll("investment_profile").map(String),
+    price_basis_note: s("price_basis_note"),
     credit_floor: s("credit_floor"),
     acres_min: s("acres_min"),
     acres_max: s("acres_max"),

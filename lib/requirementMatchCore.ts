@@ -22,6 +22,19 @@
 //     never counted — the REQ-0002 Wildcat false positive).
 // Requirements on hold are scored and shown as "paused", never strong
 // (lesson b, 11/10). not_strong_reason says which guard held a match back.
+//
+// Investment Sales Matching (migration 044, 12/5/2026):
+//   - retail_subtypes is scored against the property's retail_subtype, or,
+//     when that's blank, what its property_type text says (strip, freestanding,
+//     pad …); a plain "Retail" reads as unknown, not a miss;
+//   - investment_profile (stabilized / value_add / redevelopment) is scored
+//     against what the listing says: vacant or value-add tenancy → value_add,
+//     leased with a cap rate or NOI → stabilized;
+//   - a missed retail type blocks "strong" the way a missed property type does
+//     (an anchored-center buyer isn't a strong match for a strip at 75%);
+//   - an investor-only requirement is never a strong match on a VACANT
+//     listing unless it asked for value_add or redevelopment (12/5: the
+//     vacant 8404 N 30th box scored 100% for an income buyer).
 
 export type Side = "tenant" | "buyer" | "investor" | "developer";
 export type Market = "omaha_metro" | "lincoln" | "greater_nebraska" | "cb_western_iowa";
@@ -50,6 +63,9 @@ export type MatchRequirement = {
   exchange_1031: boolean | null;
   exchange_identify_by: string | null;
   exchange_close_by: string | null;
+  /** migration 044 */
+  retail_subtypes?: string[] | null;
+  investment_profile?: string[] | null;
 };
 
 export type MatchProperty = {
@@ -63,6 +79,8 @@ export type MatchProperty = {
   building_sf: number | null;
   land_acres: number | null;
   market_status: string | null;
+  /** migration 044 — blank = read from property_type */
+  retail_subtype?: string | null;
 };
 
 /** Latest listing observation (a listing_price_summary row), if any. */
@@ -122,6 +140,32 @@ const CLASS_RULES: [string, RegExp][] = [
 ];
 
 /** Asset classes a free-text property type describes ("Industrial/Flex" → industrial, flex). */
+const SUBTYPE_RULES: [string, RegExp][] = [
+  ["anchored_center", /\b(anchored|power center|community center|grocery[- ]anchored|regional center)\b/i],
+  ["unanchored_strip", /\b(strip|unanchored|multi-?tenant)\b/i],
+  ["single_tenant_nnn", /\b(single[- ]tenant|stnl|nnn investment|net lease)\b/i],
+  ["pad", /\b(pad|outlot|out-?parcel)\b/i],
+  ["freestanding", /\b(free-?standing|freestanding)\b/i],
+  ["mixed_use_retail", /\bmixed[- ]?use\b/i],
+];
+
+/** Retail subtype: the stored value, else read from the free-text property type. */
+export function retailSubtypeOf(p: Pick<MatchProperty, "retail_subtype" | "property_type">): string | null {
+  if (p.retail_subtype) return p.retail_subtype;
+  const t = p.property_type ?? "";
+  for (const [sub, re] of SUBTYPE_RULES) if (re.test(t)) return sub;
+  return null;
+}
+
+/** Investment profile a listing shows: value_add, stabilized, or null (can't tell). */
+export function investmentProfileOf(l: MatchListing | null): "value_add" | "stabilized" | null {
+  if (!l) return null;
+  if (l.tenancy_type === "vacant" || l.tenancy_type === "value_add") return "value_add";
+  if (l.tenancy_type && l.tenancy_type !== "owner_user" && (l.cap_rate !== null || l.noi !== null)) return "stabilized";
+  if (!l.tenancy_type && (l.cap_rate !== null || l.noi !== null)) return "stabilized";
+  return null;
+}
+
 export function assetClassesOf(text: string | null | undefined): string[] {
   if (!text) return [];
   const out: string[] = [];
@@ -310,6 +354,22 @@ export function scoreMatch(
       if (!c) put(null, { key: "credit", label, detail: `wants ${req.credit_floor} or better; not stated` });
       else put((CREDIT_RANK[c] ?? 0) >= (CREDIT_RANK[req.credit_floor] ?? 0), { key: "credit", label, detail: `wants ${req.credit_floor} or better; ${c}` });
     }
+    if (req.retail_subtypes?.length) {
+      const label = "Retail type";
+      const sub = retailSubtypeOf(prop);
+      if (!sub) put(null, { key: "retail_subtype", label, detail: `wants ${req.retail_subtypes.join("/")}; type not recorded` });
+      else put(req.retail_subtypes.includes(sub), { key: "retail_subtype", label, detail: `wants ${req.retail_subtypes.join("/")}; ${sub}` });
+    }
+    if (req.investment_profile?.length) {
+      const label = "Investment profile";
+      const prof = investmentProfileOf(live);
+      if (!prof) put(null, { key: "profile", label, detail: `wants ${req.investment_profile.join("/")}; can't tell from the listing` });
+      else
+        put(
+          req.investment_profile.includes(prof) || (prof === "value_add" && req.investment_profile.includes("redevelopment")),
+          { key: "profile", label, detail: `wants ${req.investment_profile.join("/")}; reads as ${prof}` }
+        );
+    }
     if (req.min_term_years !== null) {
       const label = "Lease term left";
       const y = live?.term_remaining_years ?? null;
@@ -326,9 +386,17 @@ export function scoreMatch(
   if (score !== null && score >= 0.5 && !paused) {
     if (missed.some((c) => c.key === "asset_class")) not_strong_reason = "property type missed";
     else if (missed.some((c) => c.key === "market")) not_strong_reason = "market missed";
+    else if (missed.some((c) => c.key === "retail_subtype")) not_strong_reason = "retail type missed";
     else if (wantsAcres && missed.some((c) => c.key === "acres")) not_strong_reason = "land size missed";
     else if (wantsAcres && unknown.some((c) => c.key === "acres")) not_strong_reason = "acres unknown";
     else if (known < 2) not_strong_reason = "too little known";
+    else if (
+      sides.includes("investor") &&
+      !sides.some((x) => x === "buyer" || x === "developer") &&
+      live?.tenancy_type === "vacant" &&
+      !(req.investment_profile ?? []).some((x) => x === "value_add" || x === "redevelopment")
+    )
+      not_strong_reason = "vacant — investor wants income";
   }
   const strong = !paused && score !== null && score >= 0.5 && not_strong_reason === null;
 
