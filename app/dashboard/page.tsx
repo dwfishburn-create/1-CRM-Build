@@ -68,7 +68,10 @@ type DeadlineRow = {
   deadline_date: string | null;
   amount: number | null;
   type: { label: string; is_money: boolean } | { label: string; is_money: boolean }[] | null;
-  project: { project_code: string; status: string | null } | { project_code: string; status: string | null }[] | null;
+  project:
+    | { project_code: string; status: string | null; archived_at: string | null }
+    | { project_code: string; status: string | null; archived_at: string | null }[]
+    | null;
 };
 
 type PastItem = { id: string; kind: "lease" | "deadline"; sortDate: string; date: string; text: string };
@@ -203,11 +206,15 @@ export default async function DashboardPage() {
 
   const { data: deadlinesData } = await supabase
     .from("project_deadlines")
-    .select("id, deadline_date, amount, type:deadline_types!deadline_type(label, is_money), project:projects!project_id(project_code, status)")
+    .select("id, deadline_date, amount, type:deadline_types!deadline_type(label, is_money), project:projects!project_id(project_code, status, archived_at)")
     .eq("is_completed", false)
     .not("deadline_date", "is", null)
     .returns<DeadlineRow[]>();
-  const deadlines = (deadlinesData ?? []).filter((d) => one(d.project)?.status !== "closed_lost");
+  // Archived projects (migration 043) drop out too; archiving normally closes
+  // their deadlines already, this covers one added afterward.
+  const deadlines = (deadlinesData ?? []).filter(
+    (d) => one(d.project)?.status !== "closed_lost" && !one(d.project)?.archived_at
+  );
   const deadlineText = (d: DeadlineRow) =>
     `${one(d.project)?.project_code.split(" - ")[0] ?? "Project"} — ${one(d.type)?.label ?? "Deadline"}`;
 

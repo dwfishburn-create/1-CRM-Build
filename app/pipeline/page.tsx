@@ -63,6 +63,7 @@ export default async function PipelinePage() {
       )
       .eq("status", "active")
       .eq("result", "active")
+      .is("archived_at", null)
       .returns<Deal[]>(),
     supabase
       .from("commission_payments")

@@ -178,6 +178,7 @@ export default async function MapPage() {
       supabase
         .from("projects")
         .select("id, project_code, client_name")
+        .is("archived_at", null)
         .order("project_code", { ascending: true })
         .returns<ProjectOption[]>(),
     ]);
