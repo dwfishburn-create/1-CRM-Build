@@ -11,7 +11,7 @@ async function getCounts() {
         .from("properties")
         .select("id", { count: "exact", head: true }),
       supabase.from("entities").select("id", { count: "exact", head: true }),
-      supabase.from("projects").select("id", { count: "exact", head: true }),
+      supabase.from("projects").select("id", { count: "exact", head: true }).is("archived_at", null),
       supabase
         .from("requirements")
         .select("id", { count: "exact", head: true }),

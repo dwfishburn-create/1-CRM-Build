@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { resolveRecordId } from "@/lib/resolveRecordId";
+import { notesWithAddition } from "@/lib/projectArchive";
 
 // Pipeline fields (migration 025, 10/10/2026). Checked here so a bad value
 // comes back as a readable 400 instead of a Postgres constraint error.
@@ -35,22 +37,88 @@ function pipelineFields(body: Record<string, unknown>, out: Record<string, unkno
   return null;
 }
 
-// GET /api/agent/projects?limit=50 — list projects, most recent first.
-export async function GET(request: NextRequest) {
-  const limitParam = request.nextUrl.searchParams.get("limit");
-  const limit = limitParam ? Math.min(Number(limitParam) || 50, 200) : 50;
+// Long free-text fields trimmed in the default (summary) list, so the whole
+// project list fits in one response (12/5/2026: 46 full rows ran ~200K chars).
+const PREVIEW_CHARS = 300;
+const SUMMARY_DROP = ["search_text"];
 
-  const { data, error } = await supabase
-    .from("projects")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+function preview(v: unknown): string | null {
+  if (typeof v !== "string" || !v) return null;
+  return v.length > PREVIEW_CHARS ? v.slice(0, PREVIEW_CHARS).trimEnd() + " …" : v;
+}
+
+// GET /api/agent/projects — list projects, most recent first.
+// Query: limit (≤200, default 50); include_archived=true | archived_only=true
+// (archived projects are hidden by default, migration 043); status; result;
+// project_type (prefix match: "TR" also finds "TR/BR"); id or project_code
+// (one project, always full, with its status history); full=true for full
+// notes on every row. Without full, notes and strategic_weight_note come back
+// as notes_preview / strategic_weight_note_preview (first 300 characters).
+export async function GET(request: NextRequest) {
+  const sp = request.nextUrl.searchParams;
+  const limitParam = sp.get("limit");
+  const limit = limitParam ? Math.min(Number(limitParam) || 50, 200) : 50;
+  const one = (sp.get("id") || sp.get("project_code") || "").trim();
+  const includeArchived = sp.get("include_archived") === "true";
+  const archivedOnly = sp.get("archived_only") === "true";
+  const full = sp.get("full") === "true" || !!one;
+
+  if (one) {
+    let id: string;
+    try {
+      id = await resolveRecordId("projects", one);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 404 });
+    }
+    const [{ data, error }, { data: history, error: hErr }] = await Promise.all([
+      supabase.from("projects").select("*").eq("id", id).maybeSingle(),
+      supabase
+        .from("project_status_history")
+        .select("changed_at, field, old_value, new_value, note")
+        .eq("project_id", id)
+        .order("changed_at", { ascending: false }),
+    ]);
+    if (error || hErr) return NextResponse.json({ error: (error ?? hErr)!.message }, { status: 500 });
+    if (!data) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    return NextResponse.json({ projects: [data], status_history: history ?? [] });
+  }
+
+  let q = supabase.from("projects").select("*").order("created_at", { ascending: false }).limit(limit);
+  if (archivedOnly) q = q.not("archived_at", "is", null);
+  else if (!includeArchived) q = q.is("archived_at", null);
+  const status = sp.get("status");
+  if (status) q = q.eq("status", status);
+  const result = sp.get("result");
+  if (result) q = q.eq("result", result);
+  const type = sp.get("project_type");
+  if (type) q = q.ilike("project_type", `${type.replace(/[%_]/g, (c) => `\\${c}`)}%`);
+
+  const [{ data, error }, { count: archivedCount }] = await Promise.all([
+    q,
+    supabase.from("projects").select("id", { count: "exact", head: true }).not("archived_at", "is", null),
+  ]);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ projects: data });
+  const rows = (data ?? []).map((row: Record<string, unknown>) => {
+    if (full) return row;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) {
+      if (SUMMARY_DROP.includes(k)) continue;
+      if (k === "notes" || k === "strategic_weight_note") out[`${k}_preview`] = preview(v);
+      else out[k] = v;
+    }
+    return out;
+  });
+
+  return NextResponse.json({
+    projects: rows,
+    returned: rows.length,
+    archived_hidden: archivedOnly || includeArchived ? 0 : archivedCount ?? 0,
+    mode: full ? "full" : "summary (notes trimmed to 300 chars — pass id/project_code or full=true for full text)",
+  });
 }
 
 // POST /api/agent/projects — create a project (formal assignment).
@@ -189,9 +257,15 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const id = String(body.id || "").trim();
-  if (!id) {
+  const rawId = String(body.id || "").trim();
+  if (!rawId) {
     return NextResponse.json({ error: "id is required." }, { status: 400 });
+  }
+  let id: string;
+  try {
+    id = await resolveRecordId("projects", rawId);
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 404 });
   }
 
   const stringFields = [
@@ -272,13 +346,37 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: pipelineError }, { status: 400 });
   }
 
+  // append_note / prepend_note (12/5/2026): add a paragraph to notes without
+  // resending the whole field. append_note is date-stamped and goes at the
+  // end; prepend_note goes on top as written (a banner). Not with `notes`.
+  const append = String(body.append_note ?? "").trim();
+  const prepend = String(body.prepend_note ?? "").trim();
+  if ((append || prepend) && "notes" in body) {
+    return NextResponse.json(
+      { error: "Send either notes (replaces the whole field) or append_note/prepend_note, not both." },
+      { status: 400 }
+    );
+  }
+  if (append || prepend) {
+    try {
+      let next = append ? await notesWithAddition(id, append, "end") : null;
+      if (prepend) {
+        if (next !== null) next = `${prepend}\n\n${next}`;
+        else next = await notesWithAddition(id, prepend, "start");
+      }
+      updatePayload.notes = next;
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 404 });
+    }
+  }
+
   if (Object.keys(updatePayload).length === 0) {
     return NextResponse.json(
       {
         error:
           "Provide at least one field to update: " +
           [...stringFields, ...numericFields].join(", ") +
-          ", result, result_date, result_note, fee_basis, dan_share_pct, mark_setup_done, survey_budget_annual, survey_opex_placeholder, survey_mg_addon, survey_budget_tolerance_pct.",
+          ", result, result_date, result_note, fee_basis, dan_share_pct, mark_setup_done, survey_budget_annual, survey_opex_placeholder, survey_mg_addon, survey_budget_tolerance_pct, append_note, prepend_note. To archive, POST /api/agent/projects/archive.",
       },
       { status: 400 }
     );

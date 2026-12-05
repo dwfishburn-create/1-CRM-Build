@@ -14,6 +14,7 @@ import {
 import { setProjectClient } from "./deadline-actions";
 import DeadlinesSection from "./DeadlinesSection";
 import PipelineSection from "./PipelineSection";
+import ArchiveSection from "./ArchiveSection";
 import { LogActivityForm } from "@/app/_components/LogActivityForm";
 import {
   ActivityFeed,
@@ -45,6 +46,9 @@ type Project = {
   expected_value: number | null;
   strategic_weight_note: string | null;
   client_entity_id: string | null;
+  result: string | null;
+  archived_at: string | null;
+  archived_note: string | null;
 };
 
 type CandidateRow = {
@@ -103,9 +107,12 @@ const STATUS_OPTIONS = [
   { value: "rejected", label: "Rejected" },
 ];
 
-function statusLabel(value: string): string {
-  return STATUS_OPTIONS.find((s) => s.value === value)?.label ?? value;
-}
+const PROJECT_STATUS_LABEL: Record<string, string> = {
+  active: "Active",
+  on_hold: "On Hold",
+  closed_won: "Closed — Won",
+  closed_lost: "Closed — Lost",
+};
 
 function propertyLabel(p: PropertyOption): string {
   const base = p.suite_number ? `${p.address}, Suite ${p.suite_number}` : p.address;
@@ -138,7 +145,9 @@ export default async function ProjectDetailPage(
   props: PageProps<"/projects/[id]">
 ) {
   const { id } = await props.params;
-  const openLog = (await props.searchParams)?.log === "1";
+  const sp = await props.searchParams;
+  const openLog = sp?.log === "1";
+  const archiveError = typeof sp?.archive_error === "string" ? sp.archive_error : undefined;
   const here = `/projects/${id}`;
 
   const [
@@ -153,7 +162,7 @@ export default async function ProjectDetailPage(
     supabase
       .from("projects")
       .select(
-        "id, project_code, project_type, client_name, status, start_date, target_close_date, notes, deal_price, commission_rate, deal_value, probability_pct, expected_value, strategic_weight_note, client_entity_id"
+        "id, project_code, project_type, client_name, status, start_date, target_close_date, notes, deal_price, commission_rate, deal_value, probability_pct, expected_value, strategic_weight_note, client_entity_id, result, archived_at, archived_note"
       )
       .eq("id", id)
       .maybeSingle()
@@ -263,12 +272,16 @@ export default async function ProjectDetailPage(
         <span className="text-gray-400 font-normal"> — {project.project_type}</span>
       </h1>
       <p className="text-gray-500 mb-6">
-        {project.client_name} · {statusLabel(project.status)}
+        {project.client_name} · {PROJECT_STATUS_LABEL[project.status] ?? project.status}
+        {project.result && project.result !== "active" && <> · result {project.result}</>}
+        {project.archived_at && <> · archived</>}
         {project.start_date && <> · started {project.start_date}</>}
         {project.target_close_date && (
           <> · target close {project.target_close_date}</>
         )}
       </p>
+      <ArchiveSection project={project} archiveError={archiveError} />
+
       {project.notes && (
         <p className="text-sm text-gray-600 mb-6 border border-gray-200 rounded-lg p-3">
           {project.notes}

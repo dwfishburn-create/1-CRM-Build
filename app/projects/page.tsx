@@ -14,6 +14,8 @@ type ProjectRow = {
   start_date: string | null;
   target_close_date: string | null;
   expected_value: number | null;
+  result: string | null;
+  archived_at: string | null;
 };
 
 // Dan's existing engagement taxonomy from
@@ -37,14 +39,29 @@ function statusLabel(value: string): string {
   return STATUSES.find((s) => s.value === value)?.label ?? value;
 }
 
-export default async function ProjectsPage() {
-  const { data: projects, error } = await supabase
+// Archived projects (migration 043) are hidden unless ?archived=1 (all) or
+// ?archived=only. Archiving never changes status or result.
+export default async function ProjectsPage(props: {
+  searchParams?: Promise<{ archived?: string }>;
+}) {
+  const archivedParam = (await props.searchParams)?.archived;
+  const showArchived = archivedParam === "1" || archivedParam === "only";
+  let query = supabase
     .from("projects")
     .select(
-      "id, project_code, project_type, client_name, status, start_date, target_close_date, expected_value"
+      "id, project_code, project_type, client_name, status, start_date, target_close_date, expected_value, result, archived_at"
     )
-    .order("created_at", { ascending: false })
-    .returns<ProjectRow[]>();
+    .order("created_at", { ascending: false });
+  if (archivedParam === "only") query = query.not("archived_at", "is", null);
+  else if (!showArchived) query = query.is("archived_at", null);
+  const [{ data: projects, error }, { count: archivedCount }] = await Promise.all([
+    query.returns<ProjectRow[]>(),
+    supabase.from("projects").select("id", { count: "exact", head: true }).not("archived_at", "is", null),
+  ]);
+  const tab = (active: boolean) =>
+    active
+      ? "px-2 py-1 rounded bg-gray-200 dark:bg-neutral-700"
+      : "px-2 py-1 rounded text-blue-600 dark:text-blue-400 underline";
 
   return (
     <div className="p-8 max-w-5xl mx-auto">
@@ -126,6 +143,13 @@ export default async function ProjectsPage() {
         </button>
       </form>
 
+      <div className="flex gap-2 items-center text-sm mb-3">
+        <span className="text-gray-500 dark:text-gray-400">Show:</span>
+        <Link href="/projects" className={tab(!showArchived)}>Open &amp; closed</Link>
+        <Link href="/projects?archived=1" className={tab(archivedParam === "1")}>Include archived ({archivedCount ?? 0})</Link>
+        <Link href="/projects?archived=only" className={tab(archivedParam === "only")}>Archived only</Link>
+      </div>
+
       {error && (
         <p className="text-red-600 mb-4">
           Error loading projects: {error.message}
@@ -157,7 +181,17 @@ export default async function ProjectsPage() {
               </td>
               <td className="py-2 pr-3 text-gray-500">{p.project_type}</td>
               <td className="py-2 pr-3">{p.client_name}</td>
-              <td className="py-2 pr-3">{statusLabel(p.status)}</td>
+              <td className="py-2 pr-3">
+                {statusLabel(p.status)}
+                {p.result && !["active", "won", "lost"].includes(p.result) && (
+                  <span className="text-gray-500"> · {p.result}</span>
+                )}
+                {p.archived_at && (
+                  <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-gray-200 text-gray-700 dark:bg-neutral-700 dark:text-gray-300">
+                    Archived
+                  </span>
+                )}
+              </td>
               <td className="py-2 pr-3 text-gray-500">
                 {p.start_date ?? "—"}
               </td>

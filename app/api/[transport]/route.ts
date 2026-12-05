@@ -1216,10 +1216,78 @@ server.registerTool(
           "List projects (deals/engagements), most recently created first. Each row carries the " +
           "pipeline fields: fee_basis, deal_price (basis), commission_rate, deal_value (gross), " +
           "dan_share_pct, dan_share_value, probability_pct, expected_share_value, target_close_date " +
-          "(expected close), result, pipeline_setup_at (null = Dan hasn't set this deal up yet).",
-        inputSchema: limitArg,
+          "(expected close), result, pipeline_setup_at (null = Dan hasn't set this deal up yet). " +
+          "Archived projects (migration 043, 12/5/2026) are HIDDEN by default — include_archived: true " +
+          "adds them, archived_only: true lists only them; the response's archived_hidden says how many " +
+          "were left out. Rows come back in SUMMARY mode: notes and strategic_weight_note are trimmed to " +
+          "300 characters (notes_preview / strategic_weight_note_preview) so the list fits in one response. " +
+          "Pass id or project_code for ONE project in full, with its status_history (every status / result / " +
+          "archive change, oldest baseline 12/5/2026); full: true returns every row's full notes. Filters: " +
+          "status (active / on_hold / closed_won / closed_lost), result (active / inactive / won / lost / " +
+          "dropped), project_type (prefix: \"TR\" also finds \"TR/BR\").",
+        inputSchema: {
+          ...limitArg,
+          id: z.string().optional(),
+          project_code: z.string().optional(),
+          include_archived: z.boolean().optional(),
+          archived_only: z.boolean().optional(),
+          status: z.string().optional(),
+          result: z.enum(["active", "inactive", "won", "lost", "dropped"]).optional(),
+          project_type: z.string().optional(),
+          full: z.boolean().optional(),
+        },
       },
-      async ({ limit }) => toolResult(await agentApiGet("projects", { limit: limit?.toString() }))
+      async ({ limit, id, project_code, include_archived, archived_only, status, result, project_type, full }) =>
+        toolResult(
+          await agentApiGet("projects", {
+            limit: limit?.toString(),
+            id,
+            project_code,
+            include_archived: include_archived ? "true" : undefined,
+            archived_only: archived_only ? "true" : undefined,
+            status,
+            result,
+            project_type,
+            full: full ? "true" : undefined,
+          })
+        )
+    );
+    server.registerTool(
+      "archive_projects",
+      {
+        title: "Archive (or unarchive) closed projects",
+        description:
+          "Archive one or more CLOSED projects (migration 043, 12/5/2026). Archiving hides a project from " +
+          "list_projects, the Projects list, Pipeline, Dashboard deadlines and pick-lists by default; it never " +
+          "changes status or result, so won / lost / dropped stay intact for win-rate stats. ids: uuids or " +
+          "project codes, ≤50. DRY RUN BY DEFAULT — dry_run: true (the default) changes nothing and reports, per " +
+          "project, the open tasks and deadlines archiving would cancel/close and any unpaid commission. Always " +
+          "show Dan that report and get his OK before calling again with dry_run: false. A project is BLOCKED " +
+          "(left alone; the rest of the batch still goes) when: it isn't closed (status closed_won/closed_lost or " +
+          "result won/lost/dropped — close it with update_project first); commission is not yet received (Dan's " +
+          "rule: an engagement isn't closed until the commission is received) unless allow_unpaid: true; or it " +
+          "has open tasks/deadlines and close_open_items isn't true. close_open_items: true cancels open tasks " +
+          "(a dated 'project archived' line is added to each) and marks open deadlines complete with " +
+          "closed_reason 'project archived'. keep_task_ids (uuids or TASK-#### codes): open tasks to LEAVE OPEN — " +
+          "e.g. a signature still being chased; they stay on the Dashboard. note: why it was archived (shown on " +
+          "the deal page and in status_history). unarchive: true with one id clears the flag; cancelled tasks " +
+          "and closed deadlines are NOT reopened (the result counts them).",
+        inputSchema: {
+          ids: z.array(z.string().min(1)).min(1).max(50),
+          note: z.string().optional(),
+          dry_run: z.boolean().optional(),
+          close_open_items: z.boolean().optional(),
+          keep_task_ids: z.array(z.string().min(1)).optional(),
+          allow_unpaid: z.boolean().optional(),
+          unarchive: z.boolean().optional(),
+        },
+      },
+      async ({ ids, unarchive, note, ...rest }) =>
+        toolResult(
+          unarchive
+            ? await agentApiPost("projects/archive", { unarchive: true, id: ids[0], note })
+            : await agentApiPost("projects/archive", { ids, note, ...rest })
+        )
     );
     server.registerTool(
       "create_project",
@@ -1304,9 +1372,16 @@ server.registerTool(
           "survey_budget_annual (the client's annual all-in budget, $; null clears), " +
           "survey_opex_placeholder ($/SF added to NNN/TBD rents with no listed CAM, default 7), " +
           "survey_mg_addon ($/SF added to Modified Gross rents, default 2), " +
-          "survey_budget_tolerance_pct (how far over budget still reads Close, default 15).",
+          "survey_budget_tolerance_pct (how far over budget still reads Close, default 15). " +
+          "NOTES WITHOUT A FULL REWRITE (12/5/2026): append_note adds a dated paragraph (\"12/5/2026: …\") at the " +
+          "end of notes; prepend_note puts text on top as written (a banner). Neither can be combined with " +
+          "notes, which still replaces the whole field. Status, result and archive changes are logged " +
+          "automatically in status_history (list_projects with id) — don't write status banners into notes. " +
+          "id accepts the project_code too. To archive a closed project use archive_projects, not this tool.",
         inputSchema: {
           id: z.string().min(1),
+          append_note: z.string().optional(),
+          prepend_note: z.string().optional(),
           project_code: z.string().optional(),
           project_type: z.string().optional(),
           client_name: z.string().optional(),
@@ -3292,7 +3367,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.25.1" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.26.0" },
     verboseLogs: true,
   }
 );

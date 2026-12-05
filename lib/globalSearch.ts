@@ -295,7 +295,7 @@ async function searchProjects(
   if (all.length === 0) return { kind: "project", label: GROUP_LABELS.project, hits: [], total: 0 };
   const { data, error } = await supabase
     .from("projects")
-    .select("id, project_code, project_type, client_name, status, client_entity_id")
+    .select("id, project_code, project_type, client_name, status, client_entity_id, archived_at")
     .in("id", all);
   if (error) throw new Error(error.message);
   const byId = new Map((data ?? []).map((p) => [p.id as string, p]));
@@ -307,7 +307,11 @@ async function searchProjects(
       kind: "project" as const,
       code: null,
       title: p.project_code,
-      context: joinParts([p.client_name, PROJECT_STATUS[p.status as string] ?? p.status]),
+      context: joinParts([
+        p.client_name,
+        PROJECT_STATUS[p.status as string] ?? p.status,
+        p.archived_at ? "Archived" : null,
+      ]),
       href: projectHref(p.id),
     }));
   // Active deals first, then the rank, so a closed 2021 deal doesn't bury

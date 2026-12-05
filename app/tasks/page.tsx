@@ -113,6 +113,7 @@ export default async function TasksPage() {
     supabase
       .from("projects")
       .select("id, project_code, client_name")
+      .is("archived_at", null)
       .order("created_at", { ascending: false })
       .returns<NamedProject[]>(),
     supabase
