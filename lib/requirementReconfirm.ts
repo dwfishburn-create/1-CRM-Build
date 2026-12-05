@@ -1,3 +1,5 @@
+import { syncExchangeTasks } from "./exchangeTasks";
+import { resyncFollowupsForRequirement } from "./matchSends";
 import { supabase } from "./supabase";
 import { nextDisplayCode } from "./displayCode";
 import { cancelTask } from "./tasks";
@@ -203,15 +205,46 @@ export async function syncReconfirmTask(
 export async function syncReconfirmTaskSafe(
   requirementId: string,
   opts: { createIfMissing?: boolean } = {}
-): Promise<{ reconfirm_task?: ReconfirmResult; reconfirm_warning?: string }> {
+): Promise<{
+  reconfirm_task?: ReconfirmResult;
+  reconfirm_warning?: string;
+  exchange_tasks?: { action: string };
+  exchange_warning?: string;
+}> {
+  // Migration 044 (12/5/2026): every requirement save already lands here, so
+  // the 1031 deadline tasks and the match-send follow-ups ride along — one
+  // hook, all six call sites covered.
+  const extra = await syncInvestorTasksSafe(requirementId);
   try {
-    return { reconfirm_task: await syncReconfirmTask(requirementId, opts) };
+    return { reconfirm_task: await syncReconfirmTask(requirementId, opts), ...extra };
   } catch (e) {
     return {
+      ...extra,
       reconfirm_warning:
         "Requirement saved, but its re-confirm task was not updated: " +
         (e instanceof Error ? e.message : String(e)) +
         " — the re-confirm date will NOT appear on the Dashboard until it is.",
     };
+  }
+}
+
+async function syncInvestorTasksSafe(
+  requirementId: string
+): Promise<{ exchange_tasks?: { action: string }; exchange_warning?: string }> {
+  try {
+    const { data: r, error } = await supabase
+      .from("requirements")
+      .select("id, display_code, deal_type, property_type, status, reconfirm_date, confidence, source_date")
+      .eq("id", requirementId)
+      .maybeSingle()
+      .returns<ReqRow | null>();
+    if (error) throw new Error(error.message);
+    if (!r) return {};
+    const { label, entity_id } = await labelFor(r);
+    const exchange_tasks = await syncExchangeTasks(requirementId, label, entity_id);
+    await resyncFollowupsForRequirement(requirementId);
+    return exchange_tasks.action === "none" ? {} : { exchange_tasks };
+  } catch (e) {
+    return { exchange_warning: "Requirement saved, but its 1031 / follow-up tasks were not updated: " + (e instanceof Error ? e.message : String(e)) };
   }
 }

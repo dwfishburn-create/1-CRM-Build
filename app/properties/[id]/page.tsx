@@ -34,6 +34,8 @@ import { LicensePanel } from "@/app/liquor-licenses/LicensePanel";
 import { MatchBreakdown, MatchScore } from "@/app/_components/MatchBreakdown";
 import { matchesForProperty } from "@/lib/requirementMatch";
 import { createMatchTasksAction } from "./matchActions";
+import { logSendAction, saveSaleWatchAction, startPursuitAction } from "./investmentActions";
+import { RETAIL_SUBTYPES } from "@/lib/requirementCriteria";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +49,12 @@ type PropLite = { id: string; display_code: string | null; address: string; suit
 type Property = {
   id: string;
   display_code: string | null;
+  // migration 044
+  retail_subtype: string | null;
+  sale_watch: string | null;
+  sale_watch_reason: string | null;
+  sale_watch_since: string | null;
+  sale_watch_review_on: string | null;
   address: string;
   suite_number: string | null;
   city: string | null;
@@ -157,7 +165,7 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
   const { data: property } = await supabase
     .from("properties")
     .select(
-      "id, display_code, address, suite_number, city, state, zip, county, parcel_number, property_type, submarket, building_sf, land_acres, year_built, market_status, research_status, priority, notes, photo_url, photo_source, parent_property_id, parent:properties!parent_property_id(id, display_code, address, suite_number)"
+      "id, display_code, address, suite_number, city, state, zip, county, parcel_number, property_type, submarket, building_sf, land_acres, year_built, market_status, research_status, priority, notes, photo_url, photo_source, retail_subtype, sale_watch, sale_watch_reason, sale_watch_since, sale_watch_review_on, parent_property_id, parent:properties!parent_property_id(id, display_code, address, suite_number)"
     )
     .eq("id", id)
     .maybeSingle()
@@ -582,6 +590,57 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
         </Section>
       )}
 
+      <Section title="Seller watch" count={property.sale_watch ? 1 : 0}>
+        <p className="text-xs text-gray-500 mb-2">
+          Likely seller? Flag it here; what the owner actually says goes in owner signals. Becomes a CS pursuit only at a
+          real seller conversation. A = likely seller within 12 months · B = worth a call · C = watching.
+          {property.sale_watch_since ? ` Watching since ${property.sale_watch_since}.` : ""}
+        </p>
+        <form action={saveSaleWatchAction} className="grid grid-cols-4 gap-2 items-end text-sm">
+          <input type="hidden" name="property_id" value={id} />
+          <label className="text-xs text-gray-600 dark:text-gray-400">
+            Tier
+            <select name="sale_watch" defaultValue={property.sale_watch ?? ""} className="border border-gray-300 rounded px-2 py-1 w-full">
+              <option value="">— not watching —</option>
+              <option value="a">A — likely within 12 months</option>
+              <option value="b">B — worth a call</option>
+              <option value="c">C — watching</option>
+            </select>
+          </label>
+          <label className="text-xs text-gray-600 dark:text-gray-400">
+            Review on
+            <input type="date" name="sale_watch_review_on" defaultValue={property.sale_watch_review_on ?? ""} className="border border-gray-300 rounded px-2 py-1 w-full" />
+          </label>
+          <label className="text-xs text-gray-600 dark:text-gray-400">
+            Retail type
+            <select name="retail_subtype" defaultValue={property.retail_subtype ?? ""} className="border border-gray-300 rounded px-2 py-1 w-full">
+              <option value="">— read from type —</option>
+              {RETAIL_SUBTYPES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="text-xs bg-blue-600 text-white rounded px-3 py-1.5">
+            Save watch
+          </button>
+          <label className="col-span-4 text-xs text-gray-600 dark:text-gray-400">
+            Why
+            <input name="sale_watch_reason" defaultValue={property.sale_watch_reason ?? ""} placeholder="held 15+ yrs, loan maturing 2027, estate …" className="border border-gray-300 rounded px-2 py-1 w-full" />
+          </label>
+        </form>
+        {property.sale_watch && (
+          <form action={startPursuitAction} className="mt-2 flex items-center gap-2">
+            <input type="hidden" name="property_id" value={id} />
+            <button type="submit" className="text-xs border border-emerald-600 text-emerald-700 dark:text-emerald-300 rounded px-3 py-1">
+              Start CS pursuit (10%)
+            </button>
+            <span className="text-xs text-gray-500">Only once there&apos;s a real seller conversation — it adds a deal to Pipeline.</span>
+          </form>
+        )}
+      </Section>
+
       <Section title="Who wants this?" count={wantMatches.length}>
         <p className="text-xs text-gray-500 mb-2">
           Active requirements scored against this property
@@ -609,6 +668,22 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
                       {m.lane === "buyer" ? "Buyer lane" : m.lane === "tenant" ? "Tenant lane" : "Off-market fit"}
                       {m.exchange_note ? ` · ${m.exchange_note}` : ""}
                     </div>
+                    {m.sent ? (
+                      <div className="mt-1 text-xs rounded bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 px-1.5 py-0.5 inline-block">
+                        {m.sent.label}
+                      </div>
+                    ) : (
+                      m.lane === "buyer" && (
+                        <form action={logSendAction} className="mt-1 flex items-center gap-1">
+                          <input type="hidden" name="property_id" value={id} />
+                          <input type="hidden" name="requirement_id" value={m.requirement_id} />
+                          <input type="hidden" name="contact_id" value={m.parties.find((p) => p.contact_id)?.contact_id ?? ""} />
+                          <button type="submit" className="text-xs border border-gray-300 dark:border-gray-600 rounded px-2 py-0.5">
+                            Log sent today
+                          </button>
+                        </form>
+                      )
+                    )}
                   </td>
                   <td className="py-2">
                     <MatchBreakdown met={m.met} missed={m.missed} unknown={m.unknown} />
