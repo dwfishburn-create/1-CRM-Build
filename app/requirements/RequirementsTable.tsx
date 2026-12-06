@@ -256,7 +256,12 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
               </td>
               <td className="py-2 pr-3 text-gray-500">
                 {r.sides_label || "—"}
-                {r.source && <span className="text-xs text-gray-400"> · {r.source}</span>}
+                {r.source && (
+                  <span className="text-xs text-gray-400" title={r.source}>
+                    {" "}
+                    · {truncate(r.source, 30)}
+                  </span>
+                )}
               </td>
               <td className="py-2 pr-3 text-gray-500">{r.deal_type ?? "—"}</td>
               <td className="py-2 pr-3">{r.property_type ?? "—"}</td>
