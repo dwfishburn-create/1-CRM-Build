@@ -2,13 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import {
-  addRequirementParty,
   removeRequirementParty,
   setRtdShared,
   setRtdShareDetails,
   updateRequirement,
   updateRequirementStatus,
 } from "./actions";
+import { LinkPartyField } from "./LinkPartyField";
 import { ActionForm } from "@/app/_components/ActionForm";
 import { SignalFields } from "../SignalFields";
 import { CriteriaFields } from "../CriteriaFields";
@@ -123,8 +123,6 @@ export default async function RequirementDetailPage(
   const [
     { data: requirement },
     { data: parties },
-    { data: contacts },
-    { data: entities },
     { data: reconfirmTasks },
   ] =
     await Promise.all([
@@ -144,16 +142,6 @@ export default async function RequirementDetailPage(
         .eq("requirement_id", id)
         .order("created_at", { ascending: false })
         .returns<PartyRow[]>(),
-      supabase
-        .from("contacts")
-        .select("id, first_name, last_name")
-        .order("first_name", { ascending: true })
-        .returns<{ id: string; first_name: string | null; last_name: string | null }[]>(),
-      supabase
-        .from("entities")
-        .select("id, name")
-        .order("name", { ascending: true })
-        .returns<{ id: string; name: string }[]>(),
       supabase
         .from("tasks")
         .select("id, display_code, due_date")
@@ -177,13 +165,11 @@ export default async function RequirementDetailPage(
   }
 
   const linkedContactIds = new Set(
-    (parties ?? []).map((p) => one(p.contact)?.id).filter(Boolean)
+    (parties ?? []).map((p) => one(p.contact)?.id).filter((x): x is string => !!x)
   );
   const linkedEntityIds = new Set(
-    (parties ?? []).map((p) => one(p.entity)?.id).filter(Boolean)
+    (parties ?? []).map((p) => one(p.entity)?.id).filter((x): x is string => !!x)
   );
-  const availableContacts = (contacts ?? []).filter((c) => !linkedContactIds.has(c.id));
-  const availableEntities = (entities ?? []).filter((e) => !linkedEntityIds.has(e.id));
 
   return (
     <div className="p-8 max-w-5xl mx-auto">
@@ -387,60 +373,14 @@ export default async function RequirementDetailPage(
 
       <h2 className="text-lg font-semibold mb-3">Linked contacts &amp; entities</h2>
 
-      <div className="grid grid-cols-2 gap-4 mb-6">
-        <form
-          action={addRequirementParty}
-          className="flex gap-2 border border-gray-200 rounded-lg p-3"
-        >
-          <input type="hidden" name="requirement_id" value={requirement.id} />
-          <select
-            name="contact_id"
-            defaultValue=""
-            className="border border-gray-300 rounded px-2 py-2 flex-1 text-sm"
-          >
-            <option value="" disabled>
-              Link a contact…
-            </option>
-            {availableContacts.map((c) => (
-              <option key={c.id} value={c.id}>
-                {[c.first_name, c.last_name].filter(Boolean).join(" ") || "Unnamed contact"}
-              </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            className="text-xs bg-black text-white rounded px-3 py-2"
-          >
-            Link
-          </button>
-        </form>
-
-        <form
-          action={addRequirementParty}
-          className="flex gap-2 border border-gray-200 rounded-lg p-3"
-        >
-          <input type="hidden" name="requirement_id" value={requirement.id} />
-          <select
-            name="entity_id"
-            defaultValue=""
-            className="border border-gray-300 rounded px-2 py-2 flex-1 text-sm"
-          >
-            <option value="" disabled>
-              Link an entity…
-            </option>
-            {availableEntities.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            className="text-xs bg-black text-white rounded px-3 py-2"
-          >
-            Link
-          </button>
-        </form>
+      {/* Search-and-link (12/6/2026 Who redesign) — replaces the old pair of
+          bare <select>s listing every contact/entity in the CRM unsearchable.
+          Picking a result links it immediately. */}
+      <div className="flex gap-2 border border-gray-200 rounded-lg p-3 mb-6">
+        <LinkPartyField
+          requirementId={requirement.id}
+          excludeIds={[...linkedContactIds, ...linkedEntityIds]}
+        />
       </div>
 
       <table className="w-full text-sm border-collapse mb-10">

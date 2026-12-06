@@ -66,6 +66,24 @@ async function createRequirementInner(formData: FormData): Promise<FormResult> {
 
   if (error) throw new Error(error.message);
 
+  // Who (12/6/2026 redesign): Quick Add's new PartyPicker lets Dan link the
+  // requirement to who it's actually for — an existing Entity/Contact, or one
+  // just created on the fly — right away instead of only from the detail
+  // page afterward. party_kind/party_id ride along as hidden fields
+  // (WhoPartyField.tsx); nothing is posted when Dan skips it.
+  const party_kind = String(formData.get("party_kind") || "").trim();
+  const party_id = String(formData.get("party_id") || "").trim();
+  if (party_id && (party_kind === "entity" || party_kind === "contact")) {
+    const { error: partyError } = await supabase.from("requirement_parties").insert({
+      requirement_id: data.id,
+      entity_id: party_kind === "entity" ? party_id : null,
+      contact_id: party_kind === "contact" ? party_id : null,
+    });
+    // Never fail the whole save over the party link — the requirement itself
+    // already saved; Dan can link it from the detail page if this hiccups.
+    if (partyError) console.error("requirement_parties insert (create):", partyError.message);
+  }
+
   const reconfirm = await syncReconfirmTaskSafe(data.id);
 
   revalidatePath("/requirements");

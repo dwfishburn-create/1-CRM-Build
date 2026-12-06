@@ -34,6 +34,10 @@ export type RequirementRow = {
   confidence: string | null;
   markets_label: string;
   sides_label: string;
+  /** Who it's actually for — a linked Entity or Contact's display name (12/6/2026 Who redesign). Null when nothing's linked yet. */
+  party_name: string | null;
+  /** Link to that entity's/contact's own page, paired with party_name. */
+  party_href: string | null;
   source: string | null;
   timeline: string | null;
   details: string | null;
@@ -149,8 +153,12 @@ function sortValueFor(r: RequirementRow, key: SortKey): [number | string, boolea
   switch (key) {
     case "code":
       return [codeNumber(r.display_code), false];
-    case "who":
-      return [r.sides_label.toLowerCase(), !r.sides_label];
+    case "who": {
+      // Sort by the linked party name when there is one, falling back to the
+      // sides category — same precedence as what the column itself shows.
+      const v = r.party_name || r.sides_label;
+      return [v.toLowerCase(), !v];
+    }
     case "when":
       return [(r.timeline ?? "").toLowerCase(), !r.timeline];
     case "why":
@@ -268,13 +276,23 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
                   )}
                 </Link>
               </td>
-              <td className="py-2 pr-3 text-gray-500">
-                {r.sides_label || "—"}
+              <td className="py-2 pr-3">
+                {/* Who (12/6/2026 redesign): the linked party's own name
+                    leads, as a link to its entity/contact page; sides and
+                    broker/source are secondary, each on their own line so
+                    they read as separate facts instead of one run-on string. */}
+                {r.party_name && r.party_href ? (
+                  <Link href={r.party_href} className="text-blue-600 underline font-medium">
+                    {r.party_name}
+                  </Link>
+                ) : (
+                  <span className="text-amber-600 dark:text-amber-400 text-xs italic">Unlinked — open to link</span>
+                )}
+                {r.sides_label && <div className="text-gray-500 text-xs">{r.sides_label}</div>}
                 {r.source && (
-                  <span className="text-xs text-gray-400" title={r.source}>
-                    {" "}
-                    · {truncate(r.source, 30)}
-                  </span>
+                  <div className="text-gray-400 text-xs" title={r.source}>
+                    via {truncate(r.source, 36)}
+                  </div>
                 )}
               </td>
               <td className="py-2 pr-3 text-gray-500">{r.deal_type ?? "—"}</td>

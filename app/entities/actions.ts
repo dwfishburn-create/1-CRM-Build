@@ -49,22 +49,28 @@ async function createEntityInner(formData: FormData): Promise<FormResult> {
 
   const display_code = await nextDisplayCode("entities", "ENT");
 
-  const { error } = await supabase.from("entities").insert({
-    display_code,
-    name,
-    entity_type,
-    industry,
-    website,
-    primary_contact_id,
-    notes,
-  });
+  const { data, error } = await supabase
+    .from("entities")
+    .insert({
+      display_code,
+      name,
+      entity_type,
+      industry,
+      website,
+      primary_contact_id,
+      notes,
+    })
+    .select("id")
+    .single();
 
   if (error) throw new Error(error.message);
 
   revalidatePath("/entities");
   revalidatePath("/contacts");
   revalidatePath("/");
-  return { ok: true, at: Date.now() };
+  // id (12/6/2026): PartyPicker needs the new row's id right away so it can
+  // link it to a requirement in the same action, without a second lookup.
+  return { ok: true, id: data.id, at: Date.now() };
 }
 
 // ---------------------------------------------------------------------------

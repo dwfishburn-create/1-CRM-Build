@@ -3,8 +3,10 @@ import { createRequirement } from "./actions";
 import { ActionForm } from "../_components/ActionForm";
 import { SignalFields } from "./SignalFields";
 import { CriteriaFields } from "./CriteriaFields";
+import { WhoPartyField } from "./WhoPartyField";
 import { SIDES, labelOf } from "@/lib/requirementCriteria";
 import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
+import { contactHref, entityHref, entityLabel, one, personName } from "@/lib/records";
 import { RequirementsTable, type RequirementRow } from "./RequirementsTable";
 
 export const dynamic = "force-dynamic";
@@ -14,10 +16,54 @@ export const dynamic = "force-dynamic";
 // into display strings below before they're handed to a Client Component.
 // See the warning in RequirementsTable.tsx about never importing
 // lib/retailBrands.ts (or lib/supabase.ts) from client code.
-type DbRow = Omit<RequirementRow, "markets_label" | "sides_label"> & {
+type DbRow = Omit<RequirementRow, "markets_label" | "sides_label" | "party_name" | "party_href"> & {
   target_markets: string[] | null;
   sides: string[] | null;
 };
+
+// Who (12/6/2026 redesign). Dan: the Who column showed sides/source mashed
+// together instead of the actual party ("The Salvation Army") — because
+// nothing searchable existed to link one at add time. This mirrors the RTD's
+// own rtd__req_party() preference order (db/029): a directory brand entity
+// first, then any other linked entity, then a linked contact — just computed
+// here in JS against requirement_parties instead of a Postgres function,
+// since the CRM's own Requirements list was never built on one.
+type PartyEntity = { id: string; name: string; trade_name: string | null; retail_brands: unknown };
+type PartyContact = { id: string; first_name: string | null; last_name: string | null };
+type PartyJoinRow = {
+  requirement_id: string;
+  created_at: string;
+  entity: PartyEntity | PartyEntity[] | null;
+  contact: PartyContact | PartyContact[] | null;
+};
+
+function isBrand(rb: unknown): boolean {
+  return Array.isArray(rb) ? rb.length > 0 : !!rb;
+}
+
+function pickParty(rows: PartyJoinRow[]): { name: string; href: string } | null {
+  const entities = rows
+    .map((r) => ({ e: one(r.entity), created_at: r.created_at }))
+    .filter((x): x is { e: PartyEntity; created_at: string } => !!x.e);
+  if (entities.length > 0) {
+    entities.sort((a, b) => {
+      const ab = isBrand(a.e.retail_brands);
+      const bb = isBrand(b.e.retail_brands);
+      if (ab !== bb) return ab ? -1 : 1;
+      return a.created_at < b.created_at ? -1 : 1;
+    });
+    const e = entities[0].e;
+    return { name: entityLabel(e), href: entityHref(e.id) };
+  }
+  const contacts = rows
+    .map((r) => ({ c: one(r.contact), created_at: r.created_at }))
+    .filter((x): x is { c: PartyContact; created_at: string } => !!x.c)
+    .sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+  if (contacts.length > 0) {
+    return { name: personName(contacts[0].c), href: contactHref(contacts[0].c.id) };
+  }
+  return null;
+}
 
 // Freeform per Dan's own design note (categories shouldn't be a fixed DB
 // enum) — these are just convenience suggestions in the form, not enforced.
@@ -67,10 +113,31 @@ export default async function RequirementsPage() {
     .order("created_at", { ascending: false })
     .returns<DbRow[]>();
 
+  const reqIds = (requirements ?? []).map((r) => r.id);
+  const { data: partyRows } = reqIds.length
+    ? await supabase
+        .from("requirement_parties")
+        .select(
+          "requirement_id, created_at, entity:entities!entity_id(id, name, trade_name, retail_brands(entity_id)), contact:contacts!contact_id(id, first_name, last_name)"
+        )
+        .in("requirement_id", reqIds)
+        .returns<PartyJoinRow[]>()
+    : { data: [] as PartyJoinRow[] };
+
+  const partiesByReq = new Map<string, PartyJoinRow[]>();
+  for (const row of partyRows ?? []) {
+    const arr = partiesByReq.get(row.requirement_id) ?? [];
+    arr.push(row);
+    partiesByReq.set(row.requirement_id, arr);
+  }
+
   const rows: RequirementRow[] = (requirements ?? []).map((r) => {
     const { target_markets, sides, ...rest } = r;
+    const party = pickParty(partiesByReq.get(r.id) ?? []);
     return {
       ...rest,
+      party_name: party?.name ?? null,
+      party_href: party?.href ?? null,
       markets_label: (target_markets ?? [])
         .map((m) => choiceLabel(TARGET_MARKETS, m, true))
         .join(", "),
@@ -103,6 +170,7 @@ export default async function RequirementsPage() {
         <div className="grid grid-cols-5 gap-4 items-start">
           <div className="border-l-2 border-blue-400 dark:border-blue-600 pl-2">
             <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-1">Who</p>
+            <WhoPartyField />
             <div className="flex flex-col gap-1 mb-2">
               {SIDES.map((s) => (
                 <label key={s.value} className="flex items-center gap-1 text-sm text-gray-800">

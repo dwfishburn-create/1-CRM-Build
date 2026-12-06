@@ -26,6 +26,8 @@ export type FormResult = {
   warning?: string;
   /** Existing records the new one looks like (web add forms, 10/5/2026). */
   matches?: FormMatch[];
+  /** The new record's id on success, when a caller needs it directly (e.g. PartyPicker linking the entity it just created) rather than via the usual revalidatePath + redisplay. Optional — most ActionForm callers ignore it. */
+  id?: string;
   at: number;
 } | null;
 
