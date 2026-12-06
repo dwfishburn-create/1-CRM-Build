@@ -3,19 +3,20 @@ import { createRequirement } from "./actions";
 import { ActionForm } from "../_components/ActionForm";
 import { SignalFields } from "./SignalFields";
 import { CriteriaFields } from "./CriteriaFields";
-import { SIDES } from "@/lib/requirementCriteria";
+import { SIDES, labelOf } from "@/lib/requirementCriteria";
 import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
 import { RequirementsTable, type RequirementRow } from "./RequirementsTable";
 
 export const dynamic = "force-dynamic";
 
 // The raw shape Supabase returns — kept separate from RequirementRow (the
-// client table's prop type) because target_markets gets resolved into
-// markets_label below before it's handed to a Client Component. See the
-// warning in RequirementsTable.tsx about never importing lib/retailBrands.ts
-// (or lib/supabase.ts) from client code.
-type DbRow = Omit<RequirementRow, "markets_label"> & {
+// client table's prop type) because target_markets and sides get resolved
+// into display strings below before they're handed to a Client Component.
+// See the warning in RequirementsTable.tsx about never importing
+// lib/retailBrands.ts (or lib/supabase.ts) from client code.
+type DbRow = Omit<RequirementRow, "markets_label" | "sides_label"> & {
   target_markets: string[] | null;
+  sides: string[] | null;
 };
 
 // Freeform per Dan's own design note (categories shouldn't be a fixed DB
@@ -61,18 +62,19 @@ export default async function RequirementsPage() {
   const { data: requirements, error } = await supabase
     .from("requirements")
     .select(
-      "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, status, priority, reconfirm_date, confidence, target_markets, rtd_shared, created_at"
+      "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, status, priority, reconfirm_date, confidence, target_markets, rtd_shared, created_at, sides, timeline, details, source"
     )
     .order("created_at", { ascending: false })
     .returns<DbRow[]>();
 
   const rows: RequirementRow[] = (requirements ?? []).map((r) => {
-    const { target_markets, ...rest } = r;
+    const { target_markets, sides, ...rest } = r;
     return {
       ...rest,
       markets_label: (target_markets ?? [])
         .map((m) => choiceLabel(TARGET_MARKETS, m, true))
         .join(", "),
+      sides_label: (sides ?? []).map((v) => labelOf(SIDES, v)).join(", "),
     };
   });
 

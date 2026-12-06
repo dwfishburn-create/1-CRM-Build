@@ -33,6 +33,10 @@ export type RequirementRow = {
   reconfirm_date: string | null;
   confidence: string | null;
   markets_label: string;
+  sides_label: string;
+  source: string | null;
+  timeline: string | null;
+  details: string | null;
   rtd_shared: boolean;
   created_at: string;
 };
@@ -69,6 +73,11 @@ function createdLabel(d: string | null): string {
   return d ? d.slice(0, 10) : "—";
 }
 
+function truncate(s: string | null, max = 60): string {
+  if (!s) return "—";
+  return s.length > max ? s.slice(0, max).trimEnd() + "…" : s;
+}
+
 function codeNumber(code: string | null): number {
   if (!code) return -1;
   const m = code.match(/(\d+)\s*$/);
@@ -77,9 +86,12 @@ function codeNumber(code: string | null): number {
 
 type SortKey =
   | "code"
+  | "who"
   | "deal"
   | "property_type"
+  | "when"
   | "location"
+  | "why"
   | "size"
   | "budget"
   | "priority"
@@ -88,11 +100,20 @@ type SortKey =
   | "reconfirm"
   | "status";
 
-const COLUMNS: { key: SortKey; label: string }[] = [
+// Column order and coloring mirror the Who/What/When/Where/Why quick-add
+// form above the table (12/6/2026) — same colors, same left-to-right order —
+// so the two read as one visual language. Deal+Property Type together are
+// "What", Location is "Where"; Code and the rest (Size, Budget, Priority,
+// Markets, Created, Re-confirm, Status) aren't part of that framing and stay
+// uncolored.
+const COLUMNS: { key: SortKey; label: string; color?: string }[] = [
   { key: "code", label: "Code" },
-  { key: "deal", label: "Deal" },
-  { key: "property_type", label: "Property Type" },
-  { key: "location", label: "Location" },
+  { key: "who", label: "Who", color: "text-blue-700 dark:text-blue-400" },
+  { key: "deal", label: "Deal", color: "text-purple-700 dark:text-purple-400" },
+  { key: "property_type", label: "Property Type", color: "text-purple-700 dark:text-purple-400" },
+  { key: "when", label: "When", color: "text-amber-700 dark:text-amber-400" },
+  { key: "location", label: "Location", color: "text-emerald-700 dark:text-emerald-400" },
+  { key: "why", label: "Why", color: "text-rose-700 dark:text-rose-400" },
   { key: "size", label: "Size (SF)" },
   { key: "budget", label: "Budget" },
   { key: "priority", label: "Priority" },
@@ -107,9 +128,12 @@ const COLUMNS: { key: SortKey; label: string }[] = [
 // and Status start at the front of their natural order (High, Active).
 const INITIAL_ASC: Record<SortKey, boolean> = {
   code: false,
+  who: true,
   deal: true,
   property_type: true,
+  when: true,
   location: true,
+  why: true,
   size: false,
   budget: false,
   priority: true,
@@ -125,6 +149,12 @@ function sortValueFor(r: RequirementRow, key: SortKey): [number | string, boolea
   switch (key) {
     case "code":
       return [codeNumber(r.display_code), false];
+    case "who":
+      return [r.sides_label.toLowerCase(), !r.sides_label];
+    case "when":
+      return [(r.timeline ?? "").toLowerCase(), !r.timeline];
+    case "why":
+      return [(r.details ?? "").toLowerCase(), !r.details];
     case "deal":
       return [(r.deal_type ?? "").toLowerCase(), !r.deal_type];
     case "property_type":
@@ -186,63 +216,86 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
   }
 
   return (
-    <table className="w-full text-sm border-collapse">
-      <thead>
-        <tr className="text-left border-b border-gray-300">
-          {COLUMNS.map((c) => (
-            <th
-              key={c.key}
-              onClick={() => headerClick(c.key)}
-              className="py-2 pr-3 cursor-pointer select-none hover:underline"
-              title="Click to sort"
-            >
-              {c.label}
-              {sortKey === c.key && (asc ? " ▲" : " ▼")}
-            </th>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm border-collapse">
+        <thead>
+          <tr className="text-left border-b border-gray-300">
+            {COLUMNS.map((c) => (
+              <th
+                key={c.key}
+                onClick={() => headerClick(c.key)}
+                className={`py-2 pr-3 cursor-pointer select-none hover:underline whitespace-nowrap ${c.color ?? ""}`}
+                title="Click to sort"
+              >
+                {c.label}
+                {sortKey === c.key && (asc ? " ▲" : " ▼")}
+              </th>
+            ))}
+            {/* Not a data column, so not sortable — always the last thing in
+                the row, a clear way in to the full record (signal fields,
+                matching criteria, linked contacts/entities) beyond what this
+                table shows. Added at Dan's request, 12/6/2026. */}
+            <th className="py-2 pr-3">Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((r) => (
+            <tr key={r.id} className="border-b border-gray-100">
+              <td className="py-2 pr-3">
+                <Link href={`/requirements/${r.id}`} className="text-blue-600 underline">
+                  {r.display_code ?? r.id.slice(0, 8)}
+                  {r.rtd_shared && (
+                    <span
+                      className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-semibold text-lime-900"
+                      title="Shared to the Retail Tenant Directory"
+                    >
+                      RTD
+                    </span>
+                  )}
+                </Link>
+              </td>
+              <td className="py-2 pr-3 text-gray-500">
+                {r.sides_label || "—"}
+                {r.source && <span className="text-xs text-gray-400"> · {r.source}</span>}
+              </td>
+              <td className="py-2 pr-3 text-gray-500">{r.deal_type ?? "—"}</td>
+              <td className="py-2 pr-3">{r.property_type ?? "—"}</td>
+              <td className="py-2 pr-3 text-gray-500">{r.timeline ?? "—"}</td>
+              <td className="py-2 pr-3">{r.target_location ?? "—"}</td>
+              <td className="py-2 pr-3 text-gray-500" title={r.details ?? undefined}>
+                {truncate(r.details)}
+              </td>
+              <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.size_min, r.size_max)}</td>
+              <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.budget_min, r.budget_max, "$")}</td>
+              <td className="py-2 pr-3">{r.priority ?? "—"}</td>
+              <td className="py-2 pr-3 text-gray-500">{r.markets_label || "—"}</td>
+              <td className="py-2 pr-3 text-gray-500">{createdLabel(r.created_at)}</td>
+              <td className="py-2 pr-3">
+                <span className={r.status === "active" ? dueClass(r.reconfirm_date) : "text-gray-400"}>
+                  {r.reconfirm_date ?? "—"}
+                </span>
+                {r.confidence && <span className="text-xs text-gray-400"> · {r.confidence}</span>}
+              </td>
+              <td className="py-2 pr-3">{statusLabel(r.status)}</td>
+              <td className="py-2 pr-3">
+                <Link
+                  href={`/requirements/${r.id}`}
+                  className="inline-block whitespace-nowrap rounded border border-gray-300 dark:border-gray-600 px-2 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                >
+                  View →
+                </Link>
+              </td>
+            </tr>
           ))}
-        </tr>
-      </thead>
-      <tbody>
-        {sorted.map((r) => (
-          <tr key={r.id} className="border-b border-gray-100">
-            <td className="py-2 pr-3">
-              <Link href={`/requirements/${r.id}`} className="text-blue-600 underline">
-                {r.display_code ?? r.id.slice(0, 8)}
-                {r.rtd_shared && (
-                  <span
-                    className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-semibold text-lime-900"
-                    title="Shared to the Retail Tenant Directory"
-                  >
-                    RTD
-                  </span>
-                )}
-              </Link>
-            </td>
-            <td className="py-2 pr-3 text-gray-500">{r.deal_type ?? "—"}</td>
-            <td className="py-2 pr-3">{r.property_type ?? "—"}</td>
-            <td className="py-2 pr-3">{r.target_location ?? "—"}</td>
-            <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.size_min, r.size_max)}</td>
-            <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.budget_min, r.budget_max, "$")}</td>
-            <td className="py-2 pr-3">{r.priority ?? "—"}</td>
-            <td className="py-2 pr-3 text-gray-500">{r.markets_label || "—"}</td>
-            <td className="py-2 pr-3 text-gray-500">{createdLabel(r.created_at)}</td>
-            <td className="py-2 pr-3">
-              <span className={r.status === "active" ? dueClass(r.reconfirm_date) : "text-gray-400"}>
-                {r.reconfirm_date ?? "—"}
-              </span>
-              {r.confidence && <span className="text-xs text-gray-400"> · {r.confidence}</span>}
-            </td>
-            <td className="py-2 pr-3">{statusLabel(r.status)}</td>
-          </tr>
-        ))}
-        {sorted.length === 0 && (
-          <tr>
-            <td colSpan={COLUMNS.length} className="py-4 text-gray-400">
-              No requirements yet.
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
+          {sorted.length === 0 && (
+            <tr>
+              <td colSpan={COLUMNS.length + 1} className="py-4 text-gray-400">
+                No requirements yet.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }
