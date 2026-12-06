@@ -117,8 +117,8 @@ export default async function RequirementsPage() {
             collapsed by default instead of standing between him and hitting
             submit. See CRM_Requirements_and_Decisions_Log.md. */}
         <div className="grid grid-cols-5 gap-4 items-start">
-          <div>
-            <p className="text-xs font-semibold text-gray-700 mb-1">Who</p>
+          <div className="border-l-2 border-blue-400 dark:border-blue-600 pl-2">
+            <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-1">Who</p>
             <div className="flex flex-col gap-1 mb-2">
               {SIDES.map((s) => (
                 <label key={s.value} className="flex items-center gap-1 text-sm text-gray-800">
@@ -140,8 +140,8 @@ export default async function RequirementsPage() {
             </datalist>
           </div>
 
-          <div>
-            <p className="text-xs font-semibold text-gray-700 mb-1">What</p>
+          <div className="border-l-2 border-purple-400 dark:border-purple-600 pl-2">
+            <p className="text-xs font-semibold text-purple-700 dark:text-purple-400 mb-1">What</p>
             <input
               name="deal_type"
               list="deal-types"
@@ -166,8 +166,8 @@ export default async function RequirementsPage() {
             </datalist>
           </div>
 
-          <div>
-            <p className="text-xs font-semibold text-gray-700 mb-1">When</p>
+          <div className="border-l-2 border-amber-400 dark:border-amber-600 pl-2">
+            <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">When</p>
             <input
               name="timeline"
               list="timelines"
@@ -181,8 +181,8 @@ export default async function RequirementsPage() {
             </datalist>
           </div>
 
-          <div>
-            <p className="text-xs font-semibold text-gray-700 mb-1">Where</p>
+          <div className="border-l-2 border-emerald-400 dark:border-emerald-600 pl-2">
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1">Where</p>
             <input
               name="target_location"
               placeholder="Omaha, Gretna, east of 72nd…"
@@ -190,8 +190,8 @@ export default async function RequirementsPage() {
             />
           </div>
 
-          <div>
-            <p className="text-xs font-semibold text-gray-700 mb-1">Why</p>
+          <div className="border-l-2 border-rose-400 dark:border-rose-600 pl-2">
+            <p className="text-xs font-semibold text-rose-700 dark:text-rose-400 mb-1">Why</p>
             <textarea
               name="details"
               placeholder="Expanding, 1031, additional location, relocating…"
