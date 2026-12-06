@@ -148,6 +148,7 @@ export type Requirement = {
   reconfirm_date: string | null; rtd_note: string | null; rtd_contact: string | null; added_by: string | null;
   shared_at: string | null; updated_at: string; rtd_only: boolean; not_in_crm: boolean; total_count: number;
   created_at: string | null; sides: string[] | null;   // 047
+  details: string | null;   // 048 — set only when Dan turns on "Share Details too"
 };
 
 export function money(n: number | null | undefined): string {

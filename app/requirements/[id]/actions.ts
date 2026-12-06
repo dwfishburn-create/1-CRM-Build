@@ -153,7 +153,9 @@ export async function removeRequirementParty(formData: FormData) {
 // Jami and Trey too — only after this is pressed. Either kind disappears from
 // it again on "Stop sharing". What the RTD shows: who it is
 // for, type, size, budget, location, markets, timeline, status, confidence and
-// dates, plus the RTD note. The Details field is never shown there.
+// dates, plus the RTD note. The Details field is never shown there, unless
+// Dan separately turns that on with the "Share Details too" button below
+// (db/048, setRtdShareDetails).
 export async function setRtdShared(formData: FormData) {
   const id = String(formData.get("id") || "").trim();
   const share = String(formData.get("share") || "") === "1";
@@ -161,6 +163,24 @@ export async function setRtdShared(formData: FormData) {
   const { error } = await supabase
     .from("requirements")
     .update({ rtd_shared: share, rtd_shared_at: share ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidateRequirement(id);
+}
+
+// Share Details too (12/6/2026, db/048) — a second, independent button. The
+// button above still only controls whether this requirement shows in the RTD
+// at all; this one controls whether its Details ("Why") field rides along
+// once it does. Flipping this alone has no visible effect unless the
+// requirement is also shared — rtd_requirement() returns nothing at all for
+// an unshared requirement regardless of this flag.
+export async function setRtdShareDetails(formData: FormData) {
+  const id = String(formData.get("id") || "").trim();
+  const share = String(formData.get("share_details") || "") === "1";
+  if (!id) throw new Error("id is required.");
+  const { error } = await supabase
+    .from("requirements")
+    .update({ rtd_share_details: share, updated_at: new Date().toISOString() })
     .eq("id", id);
   if (error) throw new Error(error.message);
   revalidateRequirement(id);

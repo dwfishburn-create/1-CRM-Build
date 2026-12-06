@@ -79,6 +79,16 @@ export default async function RequirementPage({ params }: PageProps<"/requiremen
             <UpdatedBy u={updatedBy(fu, ["rtd_note", "rtd_contact"])} isAdmin={isAdmin} />
           </div>
 
+          {r.details && (
+            <>
+              <h2>Details</h2>
+              <div className="card stack">
+                <p className="muted small">Shared from Dan&apos;s CRM.</p>
+                <p style={{ whiteSpace: "pre-line" }}>{r.details}</p>
+              </div>
+            </>
+          )}
+
           <details className="card editbox">
             <summary>Update this requirement</summary>
             <p className="muted small">Everyone sees your changes right away.</p>
