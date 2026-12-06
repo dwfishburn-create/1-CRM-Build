@@ -2,11 +2,14 @@ import Link from "next/link";
 import {
   cleanQuery, MIN_QUERY, QUICK_KINDS, QUICK_LABELS, quickSearch, type QuickGroup, type QuickKind,
 } from "@/lib/quickSearch";
+import { scopeForKind } from "@/lib/searchScope";
 
 // Full results for the home-page search box (12/6/2026). Enter in the box
 // lands here. Same function as the dropdown (rtd_quick_search), 25 per group,
 // each group paged on its own: /find?q=chick&brand=25 shows brands 26–50.
-// Reached from the box only — not in the left menu.
+// ?in=brand (or requirement, liquor) keeps the page scope from the box: only
+// that group, with a link to search everything. Reached from the box only —
+// not in the left menu.
 
 const PAGE = 25;
 
@@ -17,12 +20,14 @@ function one(v: string | string[] | undefined): string {
 export default async function FindPage({ searchParams }: PageProps<"/find">) {
   const sp = await searchParams;
   const q = cleanQuery(one(sp.q));
+  const scope = scopeForKind(one(sp.in));
+  const kinds: QuickKind[] = scope ? [scope.kind] : QUICK_KINDS;
   const offsets = Object.fromEntries(
     QUICK_KINDS.map((k) => [k, Math.max(0, Math.floor(Number(one(sp[k])) || 0))])
   ) as Record<QuickKind, number>;
 
   const runs = q.length >= MIN_QUERY
-    ? await Promise.all(QUICK_KINDS.map((k) => quickSearch(q, { group: k, limit: PAGE, offset: offsets[k] })))
+    ? await Promise.all(kinds.map((k) => quickSearch(q, { group: k, limit: PAGE, offset: offsets[k] })))
     : [];
   const groups: QuickGroup[] = runs.flatMap((r) => r.groups);
   const errors = [...new Set(runs.map((r) => r.error).filter((e): e is string => !!e))];
@@ -30,7 +35,8 @@ export default async function FindPage({ searchParams }: PageProps<"/find">) {
 
   const href = (kind: QuickKind, offset: number) => {
     const qs = new URLSearchParams({ q });
-    for (const k of QUICK_KINDS) {
+    if (scope) qs.set("in", scope.kind);
+    for (const k of kinds) {
       const o = k === kind ? offset : offsets[k];
       if (o > 0) qs.set(k, String(o));
     }
@@ -42,9 +48,17 @@ export default async function FindPage({ searchParams }: PageProps<"/find">) {
       <header className="stack" style={{ gap: 6 }}>
         <div className="eyebrow">Search the directory</div>
         <h1>{q ? <>Results for &ldquo;{q}&rdquo;</> : "Search"}</h1>
+        {scope && (
+          <p className="muted">
+            Showing {scope.label.toLowerCase()} only.{" "}
+            {q ? <Link href={`/find?q=${encodeURIComponent(q)}`}>Search everything instead</Link>
+               : <Link href="/find">Search everything instead</Link>}
+          </p>
+        )}
       </header>
 
       <form method="get" action="/find" className="qsearch-box qsearch-form" role="search">
+        {scope && <input type="hidden" name="in" value={scope.kind} />}
         <svg aria-hidden="true" viewBox="0 0 20 20" className="qsearch-icon" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="8.5" cy="8.5" r="5.5" />
           <path d="M13 13l4 4" strokeLinecap="round" />
@@ -61,13 +75,13 @@ export default async function FindPage({ searchParams }: PageProps<"/find">) {
       {q.length < MIN_QUERY && (
         <div className="empty">
           Type at least {MIN_QUERY} characters. Brands match on name, trade name, aliases and category; people on name,
-          title, email and phone; requirements on who they&apos;re for, type and location. On the{" "}
-          <Link href="/">home page</Link>, press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search box.
+          title, email and phone; requirements on who they&apos;re for, type and location. On
+          any page, press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search box at the top.
         </div>
       )}
 
       {q.length >= MIN_QUERY && errors.length === 0 && groups.length === 0 && (
-        <div className="empty">Nothing matches &ldquo;{q}&rdquo;. Try fewer words, or part of a name.</div>
+        <div className="empty">Nothing {scope ? `in ${scope.label.toLowerCase()} ` : ""}matches &ldquo;{q}&rdquo;. Try fewer words, or part of a name.</div>
       )}
 
       {groups.length > 0 && (
