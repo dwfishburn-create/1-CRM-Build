@@ -4,9 +4,19 @@ import { ActionForm } from "../_components/ActionForm";
 import { SignalFields } from "./SignalFields";
 import { CriteriaFields } from "./CriteriaFields";
 import { SIDES } from "@/lib/requirementCriteria";
+import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
 import { RequirementsTable, type RequirementRow } from "./RequirementsTable";
 
 export const dynamic = "force-dynamic";
+
+// The raw shape Supabase returns — kept separate from RequirementRow (the
+// client table's prop type) because target_markets gets resolved into
+// markets_label below before it's handed to a Client Component. See the
+// warning in RequirementsTable.tsx about never importing lib/retailBrands.ts
+// (or lib/supabase.ts) from client code.
+type DbRow = Omit<RequirementRow, "markets_label"> & {
+  target_markets: string[] | null;
+};
 
 // Freeform per Dan's own design note (categories shouldn't be a fixed DB
 // enum) — these are just convenience suggestions in the form, not enforced.
@@ -54,7 +64,17 @@ export default async function RequirementsPage() {
       "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, status, priority, reconfirm_date, confidence, target_markets, rtd_shared, created_at"
     )
     .order("created_at", { ascending: false })
-    .returns<RequirementRow[]>();
+    .returns<DbRow[]>();
+
+  const rows: RequirementRow[] = (requirements ?? []).map((r) => {
+    const { target_markets, ...rest } = r;
+    return {
+      ...rest,
+      markets_label: (target_markets ?? [])
+        .map((m) => choiceLabel(TARGET_MARKETS, m, true))
+        .join(", "),
+    };
+  });
 
   return (
     <div className="p-8 max-w-6xl mx-auto">
@@ -234,7 +254,7 @@ export default async function RequirementsPage() {
         </p>
       )}
 
-      <RequirementsTable requirements={requirements ?? []} />
+      <RequirementsTable requirements={rows} />
     </div>
   );
 }

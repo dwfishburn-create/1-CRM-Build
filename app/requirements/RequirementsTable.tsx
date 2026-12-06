@@ -8,9 +8,16 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
 import { dueClass } from "@/lib/records";
 
+// NOTE: this file is a real "use client" component (not passed through as
+// pre-rendered children the way SignalFields/CriteriaFields are), so its
+// whole import graph gets bundled for the browser. Never import
+// lib/retailBrands.ts (or anything else that pulls in lib/supabase.ts) here —
+// that file throws immediately if its server-only env vars are missing,
+// which they always are client-side, and that crashed this entire page in
+// production on 12/6/2026. markets_label is computed server-side in
+// page.tsx instead and passed down as a plain string.
 export type RequirementRow = {
   id: string;
   display_code: string | null;
@@ -25,7 +32,7 @@ export type RequirementRow = {
   priority: string | null;
   reconfirm_date: string | null;
   confidence: string | null;
-  target_markets: string[] | null;
+  markets_label: string;
   rtd_shared: boolean;
   created_at: string;
 };
@@ -60,12 +67,6 @@ function rangeLabel(min: number | null, max: number | null, prefix = ""): string
 
 function createdLabel(d: string | null): string {
   return d ? d.slice(0, 10) : "—";
-}
-
-function marketsLabel(r: RequirementRow): string {
-  return (r.target_markets ?? []).length
-    ? (r.target_markets ?? []).map((m) => choiceLabel(TARGET_MARKETS, m, true)).join(", ")
-    : "";
 }
 
 function codeNumber(code: string | null): number {
@@ -142,10 +143,8 @@ function sortValueFor(r: RequirementRow, key: SortKey): [number | string, boolea
       const idx = r.priority ? PRIORITY_ORDER.indexOf(r.priority) : -1;
       return [idx === -1 ? (r.priority ?? "").toLowerCase() : idx, !r.priority];
     }
-    case "markets": {
-      const m = marketsLabel(r);
-      return [m.toLowerCase(), !m];
-    }
+    case "markets":
+      return [r.markets_label.toLowerCase(), !r.markets_label];
     case "created":
       return [r.created_at ?? "", !r.created_at];
     case "reconfirm":
@@ -225,9 +224,7 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
             <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.size_min, r.size_max)}</td>
             <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.budget_min, r.budget_max, "$")}</td>
             <td className="py-2 pr-3">{r.priority ?? "—"}</td>
-            <td className="py-2 pr-3 text-gray-500">
-              {(r.target_markets ?? []).length ? marketsLabel(r) : "—"}
-            </td>
+            <td className="py-2 pr-3 text-gray-500">{r.markets_label || "—"}</td>
             <td className="py-2 pr-3 text-gray-500">{createdLabel(r.created_at)}</td>
             <td className="py-2 pr-3">
               <span className={r.status === "active" ? dueClass(r.reconfirm_date) : "text-gray-400"}>
