@@ -341,3 +341,29 @@ tr.excluded td { opacity: .6; }
   .qsearch-big .qsearch-box input { font-size: 17px; }
   .qsearch-box kbd { display: none; }
 }
+
+/* Requirements table (12/6/2026): built like the CRM's — click a header to
+   sort (in the browser), click a row to open it. Header tones follow the
+   CRM's Who / What / When / Where / Why colors, darkened to read on the RTD's
+   light card (the RTD renders light in every OS theme; see :root). */
+.reqtable { min-width: 1280px; font-size: 14px; }
+.reqtable th { padding: 0; white-space: nowrap; }
+.reqtable th:first-child .sortbtn { padding-left: 18px; }
+.sortbtn {
+  all: unset; box-sizing: border-box; display: block; width: 100%; cursor: pointer;
+  padding: 14px 12px; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit;
+}
+.sortbtn:hover { text-decoration: underline; }
+.sortbtn:focus-visible { outline: 3px solid var(--lime); outline-offset: -3px; }
+.reqtable th.tone-who { color: #1d4ed8; }
+.reqtable th.tone-what { color: #6d28d9; }
+.reqtable th.tone-when { color: #92400e; }
+.reqtable th.tone-where { color: #047857; }
+.reqtable th.tone-why { color: #be123c; }
+.reqtable td { padding: 10px 12px; }
+.reqtable td.sub { font-size: 13px; color: #5c6f6b; }
+.reqtable td.nowrap, .reqtable .nowrap { white-space: nowrap; }
+.reqtable td .sub { margin-top: 2px; }
+.reqtable td .pill-crm { margin-top: 4px; }
+.reqtable tr.rowlink { cursor: pointer; }
+.reqtable tr.rowlink:hover td { background: #f6f8f2; }
