@@ -9,6 +9,7 @@ import {
   syncReconfirmTaskSafe,
 } from "@/lib/requirementReconfirm";
 import { CRITERIA_FIELDS, parseCriteriaFields } from "@/lib/requirementCriteria";
+import { resolveRecordId } from "@/lib/resolveRecordId";
 
 // GET /api/agent/requirements?limit=50&status=active — list requirements,
 // most recent first. Optional ?status= filter.
@@ -150,9 +151,17 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const id = String(body.id || "").trim();
-  if (!id) {
+  const rawId = String(body.id || "").trim();
+  if (!rawId) {
     return NextResponse.json({ error: "id is required." }, { status: 400 });
+  }
+  // 12/5/2026 (design G7): accept REQ-#### as well as the uuid — REQ-0008
+  // came back HTTP 500 "invalid input syntax for type uuid".
+  let id: string;
+  try {
+    id = await resolveRecordId("requirements", rawId);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Lookup failed." }, { status: 404 });
   }
 
   const stringFields = [

@@ -129,7 +129,7 @@ export default async function RequirementDetailPage(
       supabase
         .from("requirements")
         .select(
-          "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, timeline, status, priority, details, source, confidence, source_date, reconfirm_date, target_markets, rtd_shared, rtd_shared_at, rtd_note, rtd_contact, source_system, sides, asset_classes, acres_min, acres_max, cap_rate_min, tenancy_types, credit_floor, min_term_years, exchange_1031, exchange_identify_by, exchange_close_by, outside_markets"
+          "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, timeline, status, priority, details, source, confidence, source_date, reconfirm_date, target_markets, rtd_shared, rtd_shared_at, rtd_note, rtd_contact, source_system, sides, asset_classes, acres_min, acres_max, cap_rate_min, tenancy_types, credit_floor, min_term_years, exchange_1031, exchange_identify_by, exchange_close_by, outside_markets, retail_subtypes, investment_profile, price_basis_note"
         )
         .eq("id", id)
         .maybeSingle()
@@ -524,6 +524,12 @@ function MatchTable({ rows, empty }: { rows: PropertyMatch[]; empty: string }) {
           <tr key={m.property.id} className="border-b border-gray-100 align-top">
             <td className="py-2 pr-3">
               <MatchScore pct={m.pct} strong={m.strong} paused={m.paused} />
+              {m.sent && (
+                <div className="mt-1 text-xs rounded bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 px-1.5 py-0.5 inline-block">
+                  {m.sent.label}
+                </div>
+              )}
+              {m.not_strong_reason && <div className="mt-1 text-xs text-gray-500">{m.not_strong_reason}</div>}
             </td>
             <td className="py-2 pr-3">
               <Link href={`/properties/${m.property.id}`} className="text-blue-600 underline">

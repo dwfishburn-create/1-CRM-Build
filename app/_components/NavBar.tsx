@@ -25,6 +25,7 @@ const LINKS = [
   { href: "/liquor-licenses", label: "Liquor Licenses" },
   { href: "/projects", label: "Projects" },
   { href: "/pipeline", label: "Pipeline" },
+  { href: "/investment-sales", label: "Investment Sales" },
   { href: "/requirements", label: "Requirements" },
   { href: "/tasks", label: "Tasks" },
   { href: "/sale-comps", label: "Sale Comps" },
