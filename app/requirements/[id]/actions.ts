@@ -147,9 +147,11 @@ export async function removeRequirementParty(formData: FormData) {
 }
 
 // Share to RTD (10/20/2026). Dan: "I don't want my CRM requirements to
-// automatically get pushed into the RTD." A requirement shows in the Retail
-// Tenant Directory — to Jami and Trey too — only after this is pressed, and
-// disappears from it again on "Stop sharing". What the RTD shows: who it is
+// automatically get pushed into the RTD." Changed 12/6/2026 (db/047): every
+// requirement CREATED from then on is shared automatically by a trigger on
+// requirements; older ones still show in the Retail Tenant Directory — to
+// Jami and Trey too — only after this is pressed. Either kind disappears from
+// it again on "Stop sharing". What the RTD shows: who it is
 // for, type, size, budget, location, markets, timeline, status, confidence and
 // dates, plus the RTD note. The Details field is never shown there.
 export async function setRtdShared(formData: FormData) {

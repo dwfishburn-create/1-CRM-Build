@@ -86,6 +86,9 @@ export default async function RequirementsPage() {
         for me&quot; — with no engagement attached yet. Distinct from a formal
         Project/Assignment. Open a requirement to link the contacts/entities
         it belongs to and see possible matches among your properties.
+        {/* 047 (12/6/2026): new requirements go to the RTD automatically. */}
+        {" "}New requirements are shared to the RTD automatically (Details
+        stays private); open one and press &quot;Stop sharing&quot; to pull it back.
       </p>
 
       <ActionForm

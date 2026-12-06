@@ -2,10 +2,17 @@ import { db } from "./supabase";
 import { dbMessage, type Requirement } from "./rtd";
 
 // The RTD's Requirements list (10/20/2026): only requirements shared to the
-// RTD — every one entered here, plus CRM ones Dan pressed "Share to RTD" on.
+// RTD — every one entered here, every one created in Dan's CRM since 047
+// (12/6/2026, shared automatically), plus older CRM ones Dan pressed
+// "Share to RTD" on. Any status by default, like the CRM's list.
+
+/** requirements.sides (037) — same labels as the CRM's lib/requirementCriteria.ts. */
+export const SIDES: Record<string, string> = {
+  tenant: "Tenant", buyer: "Buyer (owner-user)", investor: "Investor", developer: "Developer",
+};
 
 export type ReqParams = {
-  status: string;      // active (default) | on_hold | fulfilled | dead | all
+  status: string;      // all (default) | active | on_hold | fulfilled | dead
   type: string;        // property type
   deal: string;
   market: string;
@@ -22,7 +29,7 @@ export function parseReqParams(sp: Record<string, string | string[] | undefined>
   const rawSize = one(sp.size).replace(/[^0-9.]/g, "");
   const size = rawSize ? Number(rawSize) : null;
   return {
-    status: one(sp.status) || "active",
+    status: one(sp.status) || "all",
     type: one(sp.type),
     deal: one(sp.deal),
     market: one(sp.market),
@@ -35,7 +42,7 @@ export function parseReqParams(sp: Record<string, string | string[] | undefined>
 export function reqQuery(p: ReqParams, overrides: Partial<ReqParams> = {}): string {
   const v = { ...p, ...overrides };
   const qs = new URLSearchParams();
-  if (v.status && v.status !== "active") qs.set("status", v.status);
+  if (v.status && v.status !== "all") qs.set("status", v.status);
   if (v.type) qs.set("type", v.type);
   if (v.deal) qs.set("deal", v.deal);
   if (v.market) qs.set("market", v.market);
