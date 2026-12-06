@@ -218,13 +218,18 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm border-collapse">
+        {/* Frozen header (12/6/2026, Dan: scroll the records with the column
+            headers staying put so it's clear what you're looking at). Sticky
+            is set on each <th> rather than the <thead> — more reliably
+            supported across browsers — with an explicit background so rows
+            scrolling underneath don't show through. */}
         <thead>
-          <tr className="text-left border-b border-gray-300">
+          <tr className="text-left border-b border-gray-300 dark:border-neutral-700">
             {COLUMNS.map((c) => (
               <th
                 key={c.key}
                 onClick={() => headerClick(c.key)}
-                className={`py-2 pr-3 cursor-pointer select-none hover:underline whitespace-nowrap ${c.color ?? ""}`}
+                className={`py-2 pr-3 cursor-pointer select-none hover:underline whitespace-nowrap sticky top-0 z-10 bg-white dark:bg-neutral-950 ${c.color ?? ""}`}
                 title="Click to sort"
               >
                 {c.label}
@@ -235,7 +240,7 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
                 the row, a clear way in to the full record (signal fields,
                 matching criteria, linked contacts/entities) beyond what this
                 table shows. Added at Dan's request, 12/6/2026. */}
-            <th className="py-2 pr-3">Details</th>
+            <th className="py-2 pr-3 sticky top-0 z-10 bg-white dark:bg-neutral-950">Details</th>
           </tr>
         </thead>
         <tbody>

@@ -27,7 +27,10 @@ export const dynamic = "force-dynamic";
 
 const PAGE = 50;
 
-const th = "py-2 pr-3 font-medium whitespace-nowrap";
+// Frozen header (12/6/2026, Dan: scroll the records with the column headers
+// staying put so it's clear what you're looking at). Sticky + an explicit
+// background so rows scrolling underneath don't show through.
+const th = "py-2 pr-3 font-medium whitespace-nowrap sticky top-0 z-10 bg-white dark:bg-neutral-950";
 const td = "py-2 pr-3";
 const num = "py-2 pr-3 text-right tabular-nums whitespace-nowrap";
 const control =
