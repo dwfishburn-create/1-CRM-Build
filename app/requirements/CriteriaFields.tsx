@@ -37,17 +37,30 @@ function Checks({ name, list, values, legend }: { name: string; list: Choice[]; 
   );
 }
 
-export function CriteriaFields({ v = {}, input }: { v?: CriteriaValues; input: string }) {
+export function CriteriaFields({
+  v = {},
+  input,
+  hideSides = false,
+}: {
+  v?: CriteriaValues;
+  input: string;
+  /** Skip the "Side" checkboxes — e.g. the add-form's quick "Who" section
+   * already collects them up top, so don't give the same field a second,
+   * out-of-sync home down here. The edit page doesn't pass this. */
+  hideSides?: boolean;
+}) {
   const num = (x: number | null | undefined) => (x === null || x === undefined ? "" : x);
   return (
     <div className="col-span-4 grid grid-cols-4 gap-3 items-end border-t border-gray-200 dark:border-gray-700 pt-3">
       <p className="col-span-4 text-xs font-semibold text-gray-700 dark:text-gray-300">
         Matching criteria <span className="font-normal text-gray-500">— leave blank what they didn&apos;t say; blanks aren&apos;t scored</span>
       </p>
-      <div className="col-span-2">
-        <Checks name="sides" list={SIDES} values={v.sides ?? []} legend="Side" />
-      </div>
-      <div className="col-span-2">
+      {!hideSides && (
+        <div className="col-span-2">
+          <Checks name="sides" list={SIDES} values={v.sides ?? []} legend="Side" />
+        </div>
+      )}
+      <div className={hideSides ? "col-span-4" : "col-span-2"}>
         <Checks name="asset_classes" list={ASSET_CLASSES} values={v.asset_classes ?? []} legend="Property classes" />
       </div>
       <label className="col-span-4 text-xs text-gray-600 dark:text-gray-400 flex items-center gap-2">

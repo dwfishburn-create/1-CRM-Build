@@ -6,6 +6,7 @@ import { SignalFields } from "./SignalFields";
 import { CriteriaFields } from "./CriteriaFields";
 import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
 import { dueClass } from "@/lib/records";
+import { SIDES } from "@/lib/requirementCriteria";
 
 export const dynamic = "force-dynamic";
 
@@ -29,18 +30,35 @@ type RequirementRow = {
 
 // Freeform per Dan's own design note (categories shouldn't be a fixed DB
 // enum) — these are just convenience suggestions in the form, not enforced.
-const DEAL_TYPES = ["Lease", "Buy", "Sell", "Build-to-suit", "1031 Exchange"];
+// Deal type / timeline suggestions rewritten 12/6/2026 to match Dan's own
+// "What" / "When" vocabulary from the quick-add redesign — see
+// CRM_Requirements_and_Decisions_Log.md.
+const DEAL_TYPES = [
+  "Lease — Space",
+  "Buy — Land",
+  "Buy — Building (Owner/User)",
+  "Buy — Investment Property",
+  "Sell",
+  "Build-to-suit",
+  "1031 Exchange",
+];
 const PROPERTY_TYPES = [
+  "Retail",
   "Office",
   "Industrial",
-  "Retail",
-  "Multifamily",
   "Land",
   "Flex",
+  "Multifamily",
   "Hospitality",
 ];
+const TIMELINES = [
+  "Now (0-3 months)",
+  "Soon (3-6 months)",
+  "Later (6-12 months)",
+  "Ongoing / passive",
+];
 const PRIORITIES = ["High", "Medium", "Low"];
-const SOURCES = ["Referral", "Cold call", "Networking", "Inbound"];
+const SOURCES = ["Direct (no broker)", "Referral", "Cold call", "Networking", "Inbound", "Broker — name in Why/Details"];
 
 const STATUSES = [
   { value: "active", label: "Active" },
@@ -91,120 +109,164 @@ export default async function RequirementsPage() {
 
       <ActionForm
         action={createRequirement}
-        className="grid grid-cols-4 gap-3 mb-10 border border-gray-200 rounded-lg p-4 items-end"
+        className="mb-10 border border-gray-200 rounded-lg p-4"
       >
-        <input
-          name="deal_type"
-          list="deal-types"
-          placeholder="Deal type (Lease, Buy, Sell…)"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <datalist id="deal-types">
-          {DEAL_TYPES.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
+        {/* Quick add — 12/6/2026 redesign. Five fields, Who/What/When/Where/
+            Why, built for speed when Dan's busy: everything else (size,
+            budget, status, matching criteria, …) still exists below, just
+            collapsed by default instead of standing between him and hitting
+            submit. See CRM_Requirements_and_Decisions_Log.md. */}
+        <div className="grid grid-cols-5 gap-4 items-start">
+          <div>
+            <p className="text-xs font-semibold text-gray-700 mb-1">Who</p>
+            <div className="flex flex-col gap-1 mb-2">
+              {SIDES.map((s) => (
+                <label key={s.value} className="flex items-center gap-1 text-sm text-gray-800">
+                  <input type="checkbox" name="sides" value={s.value} />
+                  {s.label}
+                </label>
+              ))}
+            </div>
+            <input
+              name="source"
+              list="sources"
+              placeholder="Broker involved? (direct, referral, broker name…)"
+              className="border border-gray-300 rounded px-2 py-1.5 text-sm w-full"
+            />
+            <datalist id="sources">
+              {SOURCES.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </div>
 
-        <input
-          name="property_type"
-          list="property-types"
-          placeholder="Property type"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <datalist id="property-types">
-          {PROPERTY_TYPES.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
+          <div>
+            <p className="text-xs font-semibold text-gray-700 mb-1">What</p>
+            <input
+              name="deal_type"
+              list="deal-types"
+              placeholder="Land, Buy, Lease, Sell…"
+              className="border border-gray-300 rounded px-2 py-1.5 text-sm w-full mb-1"
+            />
+            <datalist id="deal-types">
+              {DEAL_TYPES.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
+            <input
+              name="property_type"
+              list="property-types"
+              placeholder="Property type"
+              className="border border-gray-300 rounded px-2 py-1.5 text-sm w-full"
+            />
+            <datalist id="property-types">
+              {PROPERTY_TYPES.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
+          </div>
 
-        <input
-          name="target_location"
-          placeholder="Target location / submarket"
-          className="border border-gray-300 rounded px-3 py-2 col-span-2"
-        />
+          <div>
+            <p className="text-xs font-semibold text-gray-700 mb-1">When</p>
+            <input
+              name="timeline"
+              list="timelines"
+              placeholder="Now, later, ongoing…"
+              className="border border-gray-300 rounded px-2 py-1.5 text-sm w-full"
+            />
+            <datalist id="timelines">
+              {TIMELINES.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
+          </div>
 
-        <input
-          name="size_min"
-          type="number"
-          placeholder="Size min (SF)"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <input
-          name="size_max"
-          type="number"
-          placeholder="Size max (SF)"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <input
-          name="budget_min"
-          type="number"
-          placeholder="Budget min ($)"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <input
-          name="budget_max"
-          type="number"
-          placeholder="Budget max ($)"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
+          <div>
+            <p className="text-xs font-semibold text-gray-700 mb-1">Where</p>
+            <input
+              name="target_location"
+              placeholder="Omaha, Gretna, east of 72nd…"
+              className="border border-gray-300 rounded px-2 py-1.5 text-sm w-full"
+            />
+          </div>
 
-        <input
-          name="timeline"
-          placeholder="Timeline (e.g. next 6 months)"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <select
-          name="status"
-          defaultValue="active"
-          className="border border-gray-300 rounded px-3 py-2"
-        >
-          {STATUSES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <input
-          name="priority"
-          list="priorities"
-          placeholder="Priority"
-          defaultValue="Medium"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <datalist id="priorities">
-          {PRIORITIES.map((p) => (
-            <option key={p} value={p} />
-          ))}
-        </datalist>
-        <input
-          name="source"
-          list="sources"
-          placeholder="Source (referral, cold call…)"
-          className="border border-gray-300 rounded px-3 py-2"
-        />
-        <datalist id="sources">
-          {SOURCES.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-
-        <SignalFields input="border border-gray-300 rounded px-3 py-2" />
-
-        <CriteriaFields input="border border-gray-300 rounded px-3 py-2" />
-
-        <textarea
-          name="details"
-          placeholder="Details — what they actually said they need"
-          rows={2}
-          className="border border-gray-300 rounded px-3 py-2 col-span-4"
-        />
+          <div>
+            <p className="text-xs font-semibold text-gray-700 mb-1">Why</p>
+            <textarea
+              name="details"
+              placeholder="Expanding, 1031, additional location, relocating…"
+              rows={4}
+              className="border border-gray-300 rounded px-2 py-1.5 text-sm w-full"
+            />
+          </div>
+        </div>
 
         <button
           type="submit"
-          className="col-span-4 bg-black text-white rounded px-4 py-2 justify-self-start"
+          className="mt-3 bg-black text-white rounded px-4 py-2 text-sm"
         >
           Add requirement
         </button>
+
+        <details className="mt-4 border-t border-gray-200 pt-3">
+          <summary className="cursor-pointer text-sm text-gray-600 select-none">
+            More fields (size, budget, status, priority, matching criteria…)
+          </summary>
+          <div className="grid grid-cols-4 gap-3 items-end mt-3">
+            <input
+              name="size_min"
+              type="number"
+              placeholder="Size min (SF)"
+              className="border border-gray-300 rounded px-3 py-2"
+            />
+            <input
+              name="size_max"
+              type="number"
+              placeholder="Size max (SF)"
+              className="border border-gray-300 rounded px-3 py-2"
+            />
+            <input
+              name="budget_min"
+              type="number"
+              placeholder="Budget min ($)"
+              className="border border-gray-300 rounded px-3 py-2"
+            />
+            <input
+              name="budget_max"
+              type="number"
+              placeholder="Budget max ($)"
+              className="border border-gray-300 rounded px-3 py-2"
+            />
+
+            <select
+              name="status"
+              defaultValue="active"
+              className="border border-gray-300 rounded px-3 py-2"
+            >
+              {STATUSES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <input
+              name="priority"
+              list="priorities"
+              placeholder="Priority"
+              defaultValue="Medium"
+              className="border border-gray-300 rounded px-3 py-2"
+            />
+            <datalist id="priorities">
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+
+            <SignalFields input="border border-gray-300 rounded px-3 py-2" />
+
+            <CriteriaFields input="border border-gray-300 rounded px-3 py-2" hideSides />
+          </div>
+        </details>
       </ActionForm>
 
       {error && (
