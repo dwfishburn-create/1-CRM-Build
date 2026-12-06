@@ -216,15 +216,15 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
   }
 
   return (
-    {/* max-h + overflow-auto (not just overflow-x-auto) so this div is an
-        actual vertical scroll container — per the CSS overflow spec, once
-        overflow-x isn't "visible", overflow-y computes as "auto" too, which
-        makes sticky-positioned cells stick to THIS div rather than the
-        viewport. With overflow-x-auto alone the div's height just matched
-        its content (nothing to scroll within it), so the sticky header had
-        no scrollport to stick against and silently did nothing. Capping the
-        height gives it a real internal scrollbar, which is also the more
-        Excel-"Freeze Top Row"-like feel Dan asked for. */}
+    /* max-h + overflow-auto (not just overflow-x-auto) so this div is an
+       actual vertical scroll container — per the CSS overflow spec, once
+       overflow-x isn't "visible", overflow-y computes as "auto" too, which
+       makes sticky-positioned cells stick to THIS div rather than the
+       viewport. With overflow-x-auto alone the div's height just matched
+       its content (nothing to scroll within it), so the sticky header had
+       no scrollport to stick against and silently did nothing. Capping the
+       height gives it a real internal scrollbar, which is also the more
+       Excel-"Freeze Top Row"-like feel Dan asked for. */
     <div className="overflow-auto max-h-[70vh]">
       <table className="w-full text-sm border-collapse">
         {/* Frozen header (12/6/2026, Dan: scroll the records with the column
