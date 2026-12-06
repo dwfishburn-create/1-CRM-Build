@@ -171,7 +171,13 @@ export default async function DirectoryPage(props: PageProps<"/directory">) {
         )}
       </p>
 
-      <div className="overflow-x-auto">
+      {/* max-h + overflow-auto (not just overflow-x-auto) — see the comment
+          in RequirementsTable.tsx. Plain overflow-x-auto silently breaks
+          the sticky header: once overflow-x isn't "visible", overflow-y
+          computes as "auto" too, making this div the sticky positioning
+          context, but with no height cap it never actually scrolls on its
+          own, so sticky has no scrollport to stick against. */}
+      <div className="overflow-auto max-h-[70vh]">
         <table className="w-full text-sm border-collapse">
           <thead>
             <tr className="text-left border-b border-gray-300 dark:border-neutral-700">
