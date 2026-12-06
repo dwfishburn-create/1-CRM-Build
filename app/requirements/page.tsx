@@ -1,32 +1,12 @@
-import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { createRequirement } from "./actions";
 import { ActionForm } from "../_components/ActionForm";
 import { SignalFields } from "./SignalFields";
 import { CriteriaFields } from "./CriteriaFields";
-import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
-import { dueClass } from "@/lib/records";
 import { SIDES } from "@/lib/requirementCriteria";
+import { RequirementsTable, type RequirementRow } from "./RequirementsTable";
 
 export const dynamic = "force-dynamic";
-
-type RequirementRow = {
-  id: string;
-  display_code: string | null;
-  deal_type: string | null;
-  property_type: string | null;
-  size_min: number | null;
-  size_max: number | null;
-  budget_min: number | null;
-  budget_max: number | null;
-  target_location: string | null;
-  status: string;
-  priority: string | null;
-  reconfirm_date: string | null;
-  confidence: string | null;
-  target_markets: string[] | null;
-  rtd_shared: boolean;
-};
 
 // Freeform per Dan's own design note (categories shouldn't be a fixed DB
 // enum) — these are just convenience suggestions in the form, not enforced.
@@ -67,32 +47,11 @@ const STATUSES = [
   { value: "dead", label: "Dead" },
 ];
 
-function statusLabel(value: string): string {
-  return STATUSES.find((s) => s.value === value)?.label ?? value;
-}
-
-function formatNumber(n: number | null): string {
-  if (n === null || n === undefined) return "";
-  return new Intl.NumberFormat("en-US").format(n);
-}
-
-function rangeLabel(
-  min: number | null,
-  max: number | null,
-  prefix = ""
-): string {
-  if (min === null && max === null) return "—";
-  if (min !== null && max !== null)
-    return `${prefix}${formatNumber(min)}–${prefix}${formatNumber(max)}`;
-  if (min !== null) return `${prefix}${formatNumber(min)}+`;
-  return `up to ${prefix}${formatNumber(max)}`;
-}
-
 export default async function RequirementsPage() {
   const { data: requirements, error } = await supabase
     .from("requirements")
     .select(
-      "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, status, priority, reconfirm_date, confidence, target_markets, rtd_shared"
+      "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, status, priority, reconfirm_date, confidence, target_markets, rtd_shared, created_at"
     )
     .order("created_at", { ascending: false })
     .returns<RequirementRow[]>();
@@ -275,68 +234,7 @@ export default async function RequirementsPage() {
         </p>
       )}
 
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr className="text-left border-b border-gray-300">
-            <th className="py-2 pr-3">Code</th>
-            <th className="py-2 pr-3">Deal</th>
-            <th className="py-2 pr-3">Property Type</th>
-            <th className="py-2 pr-3">Location</th>
-            <th className="py-2 pr-3">Size (SF)</th>
-            <th className="py-2 pr-3">Budget</th>
-            <th className="py-2 pr-3">Priority</th>
-            <th className="py-2 pr-3">Markets</th>
-            <th className="py-2 pr-3">Re-confirm</th>
-            <th className="py-2 pr-3">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {requirements?.map((r) => (
-            <tr key={r.id} className="border-b border-gray-100">
-              <td className="py-2 pr-3">
-                <Link
-                  href={`/requirements/${r.id}`}
-                  className="text-blue-600 underline"
-                >
-                  {r.display_code ?? r.id.slice(0, 8)}
-                  {r.rtd_shared && (
-                    <span className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-semibold text-lime-900" title="Shared to the Retail Tenant Directory">RTD</span>
-                  )}
-                </Link>
-              </td>
-              <td className="py-2 pr-3 text-gray-500">{r.deal_type ?? "—"}</td>
-              <td className="py-2 pr-3">{r.property_type ?? "—"}</td>
-              <td className="py-2 pr-3">{r.target_location ?? "—"}</td>
-              <td className="py-2 pr-3 text-gray-500">
-                {rangeLabel(r.size_min, r.size_max)}
-              </td>
-              <td className="py-2 pr-3 text-gray-500">
-                {rangeLabel(r.budget_min, r.budget_max, "$")}
-              </td>
-              <td className="py-2 pr-3">{r.priority ?? "—"}</td>
-              <td className="py-2 pr-3 text-gray-500">
-                {(r.target_markets ?? []).length
-                  ? (r.target_markets ?? []).map((m) => choiceLabel(TARGET_MARKETS, m, true)).join(", ")
-                  : "—"}
-              </td>
-              <td className="py-2 pr-3">
-                <span className={r.status === "active" ? dueClass(r.reconfirm_date) : "text-gray-400"}>
-                  {r.reconfirm_date ?? "—"}
-                </span>
-                {r.confidence && <span className="text-xs text-gray-400"> · {r.confidence}</span>}
-              </td>
-              <td className="py-2 pr-3">{statusLabel(r.status)}</td>
-            </tr>
-          ))}
-          {requirements?.length === 0 && (
-            <tr>
-              <td colSpan={10} className="py-4 text-gray-400">
-                No requirements yet.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+      <RequirementsTable requirements={requirements ?? []} />
     </div>
   );
 }

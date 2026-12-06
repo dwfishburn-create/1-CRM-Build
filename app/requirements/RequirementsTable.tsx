@@ -1,0 +1,251 @@
+"use client";
+
+// Sortable Requirements table — 12/6/2026, split out of page.tsx so clicking a
+// column header can re-sort instantly (client-side; all rows are already
+// fetched, nothing re-queries Supabase). Added at Dan's request: a visible
+// Created date, plus live sorting on any column, not just Created. See
+// CRM_Requirements_and_Decisions_Log.md.
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
+import { dueClass } from "@/lib/records";
+
+export type RequirementRow = {
+  id: string;
+  display_code: string | null;
+  deal_type: string | null;
+  property_type: string | null;
+  size_min: number | null;
+  size_max: number | null;
+  budget_min: number | null;
+  budget_max: number | null;
+  target_location: string | null;
+  status: string;
+  priority: string | null;
+  reconfirm_date: string | null;
+  confidence: string | null;
+  target_markets: string[] | null;
+  rtd_shared: boolean;
+  created_at: string;
+};
+
+const STATUSES = [
+  { value: "active", label: "Active" },
+  { value: "on_hold", label: "On Hold" },
+  { value: "fulfilled", label: "Fulfilled" },
+  { value: "dead", label: "Dead" },
+];
+const STATUS_ORDER = STATUSES.map((s) => s.value);
+// Matches the Priority datalist suggestions in page.tsx — an exact match sorts
+// by rank (High on top); anything freeform Dan typed instead sorts after, A→Z.
+const PRIORITY_ORDER = ["High", "Medium", "Low"];
+
+function statusLabel(value: string): string {
+  return STATUSES.find((s) => s.value === value)?.label ?? value;
+}
+
+function formatNumber(n: number | null): string {
+  if (n === null || n === undefined) return "";
+  return new Intl.NumberFormat("en-US").format(n);
+}
+
+function rangeLabel(min: number | null, max: number | null, prefix = ""): string {
+  if (min === null && max === null) return "—";
+  if (min !== null && max !== null)
+    return `${prefix}${formatNumber(min)}–${prefix}${formatNumber(max)}`;
+  if (min !== null) return `${prefix}${formatNumber(min)}+`;
+  return `up to ${prefix}${formatNumber(max)}`;
+}
+
+function createdLabel(d: string | null): string {
+  return d ? d.slice(0, 10) : "—";
+}
+
+function marketsLabel(r: RequirementRow): string {
+  return (r.target_markets ?? []).length
+    ? (r.target_markets ?? []).map((m) => choiceLabel(TARGET_MARKETS, m, true)).join(", ")
+    : "";
+}
+
+function codeNumber(code: string | null): number {
+  if (!code) return -1;
+  const m = code.match(/(\d+)\s*$/);
+  return m ? parseInt(m[1], 10) : -1;
+}
+
+type SortKey =
+  | "code"
+  | "deal"
+  | "property_type"
+  | "location"
+  | "size"
+  | "budget"
+  | "priority"
+  | "markets"
+  | "created"
+  | "reconfirm"
+  | "status";
+
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: "code", label: "Code" },
+  { key: "deal", label: "Deal" },
+  { key: "property_type", label: "Property Type" },
+  { key: "location", label: "Location" },
+  { key: "size", label: "Size (SF)" },
+  { key: "budget", label: "Budget" },
+  { key: "priority", label: "Priority" },
+  { key: "markets", label: "Markets" },
+  { key: "created", label: "Created" },
+  { key: "reconfirm", label: "Re-confirm" },
+  { key: "status", label: "Status" },
+];
+
+// The direction each column starts in the first time it's clicked — text
+// columns start A→Z, numbers/dates start highest-or-newest-first, Priority
+// and Status start at the front of their natural order (High, Active).
+const INITIAL_ASC: Record<SortKey, boolean> = {
+  code: false,
+  deal: true,
+  property_type: true,
+  location: true,
+  size: false,
+  budget: false,
+  priority: true,
+  markets: true,
+  created: false,
+  reconfirm: true,
+  status: true,
+};
+
+// [comparable value, isBlank] — blanks always sort to the bottom, regardless
+// of sort direction, so an empty field never ends up looking like a winner.
+function sortValueFor(r: RequirementRow, key: SortKey): [number | string, boolean] {
+  switch (key) {
+    case "code":
+      return [codeNumber(r.display_code), false];
+    case "deal":
+      return [(r.deal_type ?? "").toLowerCase(), !r.deal_type];
+    case "property_type":
+      return [(r.property_type ?? "").toLowerCase(), !r.property_type];
+    case "location":
+      return [(r.target_location ?? "").toLowerCase(), !r.target_location];
+    case "size": {
+      const v = r.size_min ?? r.size_max;
+      return [v ?? 0, v == null];
+    }
+    case "budget": {
+      const v = r.budget_min ?? r.budget_max;
+      return [v ?? 0, v == null];
+    }
+    case "priority": {
+      const idx = r.priority ? PRIORITY_ORDER.indexOf(r.priority) : -1;
+      return [idx === -1 ? (r.priority ?? "").toLowerCase() : idx, !r.priority];
+    }
+    case "markets": {
+      const m = marketsLabel(r);
+      return [m.toLowerCase(), !m];
+    }
+    case "created":
+      return [r.created_at ?? "", !r.created_at];
+    case "reconfirm":
+      return [r.reconfirm_date ?? "", !r.reconfirm_date];
+    case "status": {
+      const idx = STATUS_ORDER.indexOf(r.status);
+      return [idx === -1 ? r.status : idx, false];
+    }
+    default:
+      return ["", true];
+  }
+}
+
+export function RequirementsTable({ requirements }: { requirements: RequirementRow[] }) {
+  // Default view: unchanged from before this existed — newest-created first.
+  const [sortKey, setSortKey] = useState<SortKey>("created");
+  const [asc, setAsc] = useState(false);
+
+  const sorted = useMemo(() => {
+    const rows = [...requirements];
+    rows.sort((a, b) => {
+      const [av, aBlank] = sortValueFor(a, sortKey);
+      const [bv, bBlank] = sortValueFor(b, sortKey);
+      if (aBlank !== bBlank) return aBlank ? 1 : -1;
+      if (av < bv) return asc ? -1 : 1;
+      if (av > bv) return asc ? 1 : -1;
+      return 0;
+    });
+    return rows;
+  }, [requirements, sortKey, asc]);
+
+  function headerClick(key: SortKey) {
+    if (key === sortKey) {
+      setAsc((a) => !a);
+    } else {
+      setSortKey(key);
+      setAsc(INITIAL_ASC[key]);
+    }
+  }
+
+  return (
+    <table className="w-full text-sm border-collapse">
+      <thead>
+        <tr className="text-left border-b border-gray-300">
+          {COLUMNS.map((c) => (
+            <th
+              key={c.key}
+              onClick={() => headerClick(c.key)}
+              className="py-2 pr-3 cursor-pointer select-none hover:underline"
+              title="Click to sort"
+            >
+              {c.label}
+              {sortKey === c.key && (asc ? " ▲" : " ▼")}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {sorted.map((r) => (
+          <tr key={r.id} className="border-b border-gray-100">
+            <td className="py-2 pr-3">
+              <Link href={`/requirements/${r.id}`} className="text-blue-600 underline">
+                {r.display_code ?? r.id.slice(0, 8)}
+                {r.rtd_shared && (
+                  <span
+                    className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-semibold text-lime-900"
+                    title="Shared to the Retail Tenant Directory"
+                  >
+                    RTD
+                  </span>
+                )}
+              </Link>
+            </td>
+            <td className="py-2 pr-3 text-gray-500">{r.deal_type ?? "—"}</td>
+            <td className="py-2 pr-3">{r.property_type ?? "—"}</td>
+            <td className="py-2 pr-3">{r.target_location ?? "—"}</td>
+            <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.size_min, r.size_max)}</td>
+            <td className="py-2 pr-3 text-gray-500">{rangeLabel(r.budget_min, r.budget_max, "$")}</td>
+            <td className="py-2 pr-3">{r.priority ?? "—"}</td>
+            <td className="py-2 pr-3 text-gray-500">
+              {(r.target_markets ?? []).length ? marketsLabel(r) : "—"}
+            </td>
+            <td className="py-2 pr-3 text-gray-500">{createdLabel(r.created_at)}</td>
+            <td className="py-2 pr-3">
+              <span className={r.status === "active" ? dueClass(r.reconfirm_date) : "text-gray-400"}>
+                {r.reconfirm_date ?? "—"}
+              </span>
+              {r.confidence && <span className="text-xs text-gray-400"> · {r.confidence}</span>}
+            </td>
+            <td className="py-2 pr-3">{statusLabel(r.status)}</td>
+          </tr>
+        ))}
+        {sorted.length === 0 && (
+          <tr>
+            <td colSpan={COLUMNS.length} className="py-4 text-gray-400">
+              No requirements yet.
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
