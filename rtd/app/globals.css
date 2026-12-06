@@ -262,3 +262,82 @@ tr.excluded td { opacity: .6; }
 .savedlist > li { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
 .savedmeta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .inlineform { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* Quick search (045, 12/6/2026): the box at the top of every page (header
+   size; .qsearch-big on the home page) and the /find page.
+   Same tokens as the rest of the RTD, which renders light in every OS theme
+   (color-scheme: light above), so it reads the same for someone in dark mode. */
+.qsearch { position: relative; width: 100%; }
+.qsearch-box {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  background: var(--card); color: var(--ink); border: 1.5px solid var(--field); border-radius: 14px;
+  padding: 4px 8px 4px 14px; min-height: 52px; box-shadow: 0 1px 2px rgba(15, 42, 46, 0.06);
+}
+.qsearch-box:focus-within { border-color: var(--teal); box-shadow: 0 0 0 3px var(--lime); }
+.qsearch-icon { width: 20px; height: 20px; flex: none; color: var(--ink-3); }
+.qsearch-box input {
+  flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink);
+  font: inherit; font-size: 16px; font-weight: 500; padding: 8px 0;
+}
+.qsearch-big .qsearch-box { min-height: 64px; padding: 6px 10px 6px 18px; }
+.qsearch-big .qsearch-box input { font-size: 19px; padding: 10px 0; }
+.qsearch-chip {
+  flex: none; font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer;
+  min-height: 30px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
+  background: transparent; color: var(--ink-2); border: 1.5px solid var(--field);
+}
+.qsearch-chip:hover { border-color: var(--teal); color: var(--teal); }
+.qsearch-chip.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+.qsearch-chip.on:hover { background: #163a3f; color: #fff; }
+.qsearch-foot.qsearch-alt { font-weight: 500; color: var(--ink-2); margin-top: 0; }
+.qsearch-box input::placeholder { color: var(--ink-3); opacity: 1; }
+.qsearch-box kbd, .empty kbd {
+  font-family: var(--font-mono), monospace; font-size: 13px; line-height: 1; color: var(--ink-3);
+  border: 1px solid var(--field); border-radius: 6px; padding: 4px 7px; background: var(--ground);
+}
+.qsearch-box kbd { flex: none; }
+.qsearch-panel {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 50;
+  max-height: min(70vh, 560px); overflow-y: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 0;
+  box-shadow: 0 14px 34px rgba(15, 42, 46, 0.18);
+}
+.qsearch-msg { margin: 0; padding: 10px 18px; font-size: 14px; color: var(--ink-3); }
+.qsearch-msg.error { color: var(--error); }
+.qsearch-group { padding: 4px 0; }
+.qsearch-group + .qsearch-group { border-top: 1px solid var(--line-2); }
+.qsearch-head {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 18px 4px;
+  font-family: var(--font-mono), monospace; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3);
+}
+.qsearch-head span + span { text-transform: none; letter-spacing: 0; }
+.qsearch-hit {
+  display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; cursor: pointer;
+  font: inherit; color: var(--ink); background: none; border: 0; padding: 8px 18px; min-height: 48px;
+}
+.qsearch-hit[aria-selected="true"] { background: var(--teal); color: #fff; }
+.qsearch-title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qsearch-code { font-family: var(--font-mono), monospace; font-weight: 500; font-size: 12px; color: var(--ink-3); margin-left: 8px; }
+.qsearch-context { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qsearch-hit[aria-selected="true"] .qsearch-code,
+.qsearch-hit[aria-selected="true"] .qsearch-context { color: var(--on-teal-2); }
+.qsearch-foot {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 600; color: #0f3b3f; background: none;
+  border: 0; border-top: 1px solid var(--line); margin-top: 4px; padding: 12px 18px;
+}
+.qsearch-foot:hover { background: var(--ground); }
+.qsearch-enter { margin-left: auto; font-weight: 500; font-size: 12px; color: var(--ink-3); }
+.qsearch-form { padding-right: 8px; }
+.findgroup { scroll-margin-top: 16px; }
+.findlist { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.findlist li + li { border-top: 1px solid var(--line-2); }
+.findlist a { display: flex; flex-direction: column; gap: 2px; padding: 12px 18px; text-decoration: none; color: var(--ink); min-height: 56px; }
+.findlist a:hover { background: var(--ground); }
+.findlist a span { font-size: 13px; color: var(--ink-3); }
+.findlist a .qsearch-code { font-size: 12px; }
+@media (max-width: 820px) {
+  .qsearch-big .qsearch-box { min-height: 56px; padding-left: 14px; }
+  .qsearch-big .qsearch-box input { font-size: 17px; }
+  .qsearch-box kbd { display: none; }
+}

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getMe } from "@/lib/supabase";
 import { reviewCount } from "@/lib/rtd";
 import { NavLinks } from "./NavLinks";
+import { QuickSearch } from "./QuickSearch";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <form action="/auth/signout" method="post"><button>Sign out</button></form>
         </div>
       </nav>
-      <main className="main">{children}</main>
+      <main className="main">
+        {/* Quick search (12/6/2026) on every page, scoped to the page's list
+            where it has one. / or Ctrl+K jumps here. */}
+        <QuickSearch />
+        {children}
+      </main>
     </div>
   );
 }
