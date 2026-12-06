@@ -7,6 +7,7 @@ import { claimsFor, shortDay } from "@/lib/rtd";
 import { ActionForm } from "@/app/_components/ActionForm";
 import { deleteSearch, saveSearch, updateSearch } from "./searches/actions";
 import { isNewer, Results } from "./Results";
+import { QuickSearch } from "./QuickSearch";
 
 export default async function FitsThisSpace({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
@@ -35,6 +36,10 @@ export default async function FitsThisSpace({ searchParams }: PageProps<"/">) {
 
   return (
     <>
+      {/* Quick search (12/6/2026): first thing on the page — any brand, person,
+          requirement or liquor license by name. / or Ctrl+K jumps here. */}
+      <QuickSearch />
+
       <header className="stack" style={{ gap: 6 }}>
         <div className="eyebrow">Who would take this space?</div>
         <h1>Fits this space</h1>
