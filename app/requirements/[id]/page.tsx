@@ -36,6 +36,7 @@ type Requirement = {
   priority: string | null;
   details: string | null;
   source: string | null;
+  represented_by: string | null;
   confidence: string | null;
   source_date: string | null;
   reconfirm_date: string | null;
@@ -129,7 +130,7 @@ export default async function RequirementDetailPage(
       supabase
         .from("requirements")
         .select(
-          "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, timeline, status, priority, details, source, confidence, source_date, reconfirm_date, target_markets, rtd_shared, rtd_shared_at, rtd_share_details, rtd_note, rtd_contact, source_system, sides, asset_classes, acres_min, acres_max, cap_rate_min, tenancy_types, credit_floor, min_term_years, exchange_1031, exchange_identify_by, exchange_close_by, outside_markets, retail_subtypes, investment_profile, price_basis_note"
+          "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, timeline, status, priority, details, source, represented_by, confidence, source_date, reconfirm_date, target_markets, rtd_shared, rtd_shared_at, rtd_share_details, rtd_note, rtd_contact, source_system, sides, asset_classes, acres_min, acres_max, cap_rate_min, tenancy_types, credit_floor, min_term_years, exchange_1031, exchange_identify_by, exchange_close_by, outside_markets, retail_subtypes, investment_profile, price_basis_note"
         )
         .eq("id", id)
         .maybeSingle()
@@ -216,6 +217,7 @@ export default async function RequirementDetailPage(
         {requirement.timeline && <> · {requirement.timeline}</>}
         {requirement.priority && <> · Priority: {requirement.priority}</>}
         {requirement.source && <> · Source: {requirement.source}</>}
+        {requirement.represented_by && <> · Represented by: {requirement.represented_by}</>}
       </p>
 
       <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700">
@@ -223,7 +225,10 @@ export default async function RequirementDetailPage(
         {requirement.rtd_shared ? (
           <span className="text-green-700 dark:text-green-400">
             Shared{requirement.rtd_shared_at ? ` ${new Date(requirement.rtd_shared_at).toLocaleDateString("en-US", { timeZone: "America/Chicago" })}` : ""}
-            {requirement.source_system === "rtd" ? " (added in the RTD)" : ""} — Jami and Trey can see and update it; Details{requirement.rtd_share_details ? " is shared too." : " stays private."}
+            {requirement.source_system === "rtd" ? " (added in the RTD)" : ""} — Jami and Trey can see and update it
+            {requirement.rtd_share_details
+              ? "; fully shared, including linked contact info."
+              : "; Details and contact info stay private."}
           </span>
         ) : (
           <span className="text-gray-500">Not shared — only you see it.</span>
@@ -243,7 +248,7 @@ export default async function RequirementDetailPage(
           <button type="submit" className={requirement.rtd_share_details
             ? "text-xs border border-gray-300 rounded px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800"
             : "text-xs bg-purple-600 text-white rounded px-3 py-1"}>
-            {requirement.rtd_share_details ? "Stop sharing Details" : "Share Details too"}
+            {requirement.rtd_share_details ? "Stop sharing fully" : "Share fully (+ contacts)"}
           </button>
         </form>
         {(requirement.rtd_note || requirement.rtd_contact) && (
@@ -350,6 +355,19 @@ export default async function RequirementDetailPage(
           <label className="text-xs text-gray-600">
             Source
             <input name="source" defaultValue={requirement.source ?? ""} className="border border-gray-300 rounded px-2 py-1 text-sm w-full" />
+          </label>
+          <label className="text-xs text-gray-600">
+            Represented by
+            <input
+              name="represented_by"
+              list="represented-by-options"
+              defaultValue={requirement.represented_by ?? ""}
+              placeholder="Dan Fishburn, or a broker's name"
+              className="border border-gray-300 rounded px-2 py-1 text-sm w-full"
+            />
+            <datalist id="represented-by-options">
+              <option value="Dan Fishburn" />
+            </datalist>
           </label>
           <SignalFields
             input="border border-gray-300 rounded px-2 py-1 text-sm"

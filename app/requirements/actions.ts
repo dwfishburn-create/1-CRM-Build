@@ -43,6 +43,7 @@ async function createRequirementInner(formData: FormData): Promise<FormResult> {
   const priority = String(formData.get("priority") || "").trim() || "medium";
   const details = String(formData.get("details") || "").trim() || null;
   const source = String(formData.get("source") || "").trim() || null;
+  const represented_by = String(formData.get("represented_by") || "").trim() || null;
   const signal = { ...signalFieldsFromForm(formData), ...criteriaFromForm(formData) };
 
   const display_code = await nextDisplayCode("requirements", "REQ");
@@ -61,6 +62,7 @@ async function createRequirementInner(formData: FormData): Promise<FormResult> {
     priority,
     details,
     source,
+    represented_by,
     ...signal,
   }).select("id").single();
 

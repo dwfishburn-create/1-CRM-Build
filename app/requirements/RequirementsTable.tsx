@@ -39,9 +39,13 @@ export type RequirementRow = {
   /** Link to that entity's/contact's own page, paired with party_name. */
   party_href: string | null;
   source: string | null;
+  /** Who represents this requirement's party — "Dan Fishburn", a broker's name, or null if unclaimed (12/7/2026). */
+  represented_by: string | null;
   timeline: string | null;
   details: string | null;
   rtd_shared: boolean;
+  /** Full RTD sharing (Details + linked contact info) — 048, extended 049. */
+  rtd_share_details: boolean;
   created_at: string;
 };
 
@@ -274,6 +278,14 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
                       RTD
                     </span>
                   )}
+                  {r.rtd_shared && r.rtd_share_details && (
+                    <span
+                      className="ml-1 rounded bg-purple-100 px-1 text-[10px] font-semibold text-purple-900"
+                      title="Fully shared — Details and linked contact info included"
+                    >
+                      FULL
+                    </span>
+                  )}
                 </Link>
               </td>
               <td className="py-2 pr-3">
@@ -289,6 +301,9 @@ export function RequirementsTable({ requirements }: { requirements: RequirementR
                   <span className="text-amber-600 dark:text-amber-400 text-xs italic">Unlinked — open to link</span>
                 )}
                 {r.sides_label && <div className="text-gray-500 text-xs">{r.sides_label}</div>}
+                {r.represented_by && (
+                  <div className="text-gray-500 text-xs">Rep: {r.represented_by}</div>
+                )}
                 {r.source && (
                   <div className="text-gray-400 text-xs" title={r.source}>
                     via {truncate(r.source, 36)}

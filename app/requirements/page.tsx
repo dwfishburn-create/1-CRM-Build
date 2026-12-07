@@ -4,6 +4,7 @@ import { ActionForm } from "../_components/ActionForm";
 import { SignalFields } from "./SignalFields";
 import { CriteriaFields } from "./CriteriaFields";
 import { WhoPartyField } from "./WhoPartyField";
+import { WhoRepresentedByField } from "./WhoRepresentedByField";
 import { SIDES, labelOf } from "@/lib/requirementCriteria";
 import { choiceLabel, TARGET_MARKETS } from "@/lib/retailBrands";
 import { contactHref, entityHref, entityLabel, one, personName } from "@/lib/records";
@@ -108,7 +109,7 @@ export default async function RequirementsPage() {
   const { data: requirements, error } = await supabase
     .from("requirements")
     .select(
-      "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, status, priority, reconfirm_date, confidence, target_markets, rtd_shared, created_at, sides, timeline, details, source"
+      "id, display_code, deal_type, property_type, size_min, size_max, budget_min, budget_max, target_location, status, priority, reconfirm_date, confidence, target_markets, rtd_shared, rtd_share_details, represented_by, created_at, sides, timeline, details, source"
     )
     .order("created_at", { ascending: false })
     .returns<DbRow[]>();
@@ -153,9 +154,14 @@ export default async function RequirementsPage() {
         for me&quot; — with no engagement attached yet. Distinct from a formal
         Project/Assignment. Open a requirement to link the contacts/entities
         it belongs to and see possible matches among your properties.
-        {/* 047 (12/6/2026): new requirements go to the RTD automatically. */}
-        {" "}New requirements are shared to the RTD automatically (Details
-        stays private); open one and press &quot;Stop sharing&quot; to pull it back.
+        {/* 047/049 (12/6–12/7/2026): new requirements go to the RTD
+            automatically, fully shared (Details and any linked contact info
+            included) — the opt-out case is a colleague's client or something
+            genuinely private, flipped off from the requirement's own page. */}
+        {" "}New requirements are shared to the RTD automatically, fully
+        (Details and linked contact info included); open one and press
+        &quot;Stop sharing&quot; or &quot;Stop sharing fully&quot; to pull
+        either back.
       </p>
 
       <ActionForm
@@ -179,17 +185,7 @@ export default async function RequirementsPage() {
                 </label>
               ))}
             </div>
-            <input
-              name="source"
-              list="sources"
-              placeholder="Broker involved? (direct, referral, broker name…)"
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm w-full"
-            />
-            <datalist id="sources">
-              {SOURCES.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
+            <WhoRepresentedByField sourceOptions={SOURCES} />
           </div>
 
           <div className="border-l-2 border-purple-400 dark:border-purple-600 pl-2">

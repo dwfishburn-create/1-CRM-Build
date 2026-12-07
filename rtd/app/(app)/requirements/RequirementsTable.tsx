@@ -20,6 +20,7 @@ export type ReqRow = {
   code: string;            // REQ-0012, or "New" for one added in the RTD and not in the CRM yet
   party: string;
   sides: string;           // "Tenant", "Investor", … ("" when not set)
+  representedBy: string;   // who represents this party — "Dan Fishburn", a broker's name, or "" (049)
   addedBy: string;         // "added by Jami" / "from Dan's CRM"
   notInCrm: boolean;       // shown to Dan only
   deal: string;
@@ -159,7 +160,9 @@ export function RequirementsTable({ rows, isAdmin }: { rows: ReqRow[]; isAdmin: 
               </td>
               <td>
                 <Link className="name" href={`/requirements/${r.id}`}>{r.party}</Link>
-                <div className="sub">{[r.sides, r.addedBy].filter(Boolean).join(" · ")}</div>
+                <div className="sub">
+                  {[r.sides, r.representedBy ? `Rep: ${r.representedBy}` : null, r.addedBy].filter(Boolean).join(" · ")}
+                </div>
                 {isAdmin && r.notInCrm && <span className="pill pill-crm">Not in CRM</span>}
               </td>
               <td className="sub">{r.deal || "—"}</td>

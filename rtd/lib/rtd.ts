@@ -148,7 +148,13 @@ export type Requirement = {
   reconfirm_date: string | null; rtd_note: string | null; rtd_contact: string | null; added_by: string | null;
   shared_at: string | null; updated_at: string; rtd_only: boolean; not_in_crm: boolean; total_count: number;
   created_at: string | null; sides: string[] | null;   // 047
-  details: string | null;   // 048 — set only when Dan turns on "Share Details too"
+  details: string | null;   // 048 — set only when Dan turns on "Share fully"
+  represented_by: string | null;   // 049 — who represents this party; always shown once shared at all
+  contacts: RequirementContact[];   // 049 — full contact info, set only when "Share fully" is on
+};
+
+export type RequirementContact = {
+  name: string | null; title: string | null; email: string | null; phone: string | null; company: string | null;
 };
 
 export function money(n: number | null | undefined): string {

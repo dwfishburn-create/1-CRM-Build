@@ -46,6 +46,7 @@ export default async function RequirementPage({ params }: PageProps<"/requiremen
             {[r.deal_type, r.property_type].filter(Boolean).join(" · ") || "Requirement"}
             {r.entity_id && r.is_brand && <> · <Link href={`/brands/${r.entity_id}`}>Brand page</Link></>}
           </p>
+          {r.represented_by && <p className="muted small">Represented by: {r.represented_by}</p>}
         </div>
         <span className={r.status === "active" ? "pill pill-fit big" : "pill pill-plain big"}>{REQ_STATUS[r.status] ?? r.status}</span>
       </header>
@@ -85,6 +86,26 @@ export default async function RequirementPage({ params }: PageProps<"/requiremen
               <div className="card stack">
                 <p className="muted small">Shared from Dan&apos;s CRM.</p>
                 <p style={{ whiteSpace: "pre-line" }}>{r.details}</p>
+              </div>
+            </>
+          )}
+
+          {r.contacts && r.contacts.length > 0 && (
+            <>
+              <h2>Contacts</h2>
+              <div className="card stack">
+                <p className="muted small">Shared from Dan&apos;s CRM — fully shared.</p>
+                {r.contacts.map((c, i) => (
+                  <div key={i}>
+                    <b>{c.name}</b>
+                    {(c.title || c.company) && (
+                      <span className="muted"> — {[c.title, c.company].filter(Boolean).join(", ")}</span>
+                    )}
+                    <div className="muted small">
+                      {[c.email, c.phone].filter(Boolean).join(" · ") || "No email or phone on file"}
+                    </div>
+                  </div>
+                ))}
               </div>
             </>
           )}

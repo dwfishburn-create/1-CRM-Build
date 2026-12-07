@@ -32,6 +32,7 @@ export default async function Requirements({ searchParams }: PageProps<"/require
     code: r.rtd_only ? "New" : r.display_code,
     party: r.party,
     sides: (r.sides ?? []).map((s) => SIDES[s] ?? s).join(", "),
+    representedBy: r.represented_by ?? "",
     addedBy: r.added_by ? `added by ${r.added_by}` : r.rtd_only ? "" : "from Dan's CRM",
     notInCrm: r.not_in_crm,
     deal: r.deal_type ?? "",

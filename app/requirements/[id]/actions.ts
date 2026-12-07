@@ -43,6 +43,7 @@ export async function updateRequirement(_prev: FormResult, fd: FormData): Promis
       priority: text("priority"),
       details: text("details"),
       source: text("source"),
+      represented_by: text("represented_by"),
       size_min: num("size_min"),
       size_max: num("size_max"),
       budget_min: num("budget_min"),
@@ -149,13 +150,15 @@ export async function removeRequirementParty(formData: FormData) {
 // Share to RTD (10/20/2026). Dan: "I don't want my CRM requirements to
 // automatically get pushed into the RTD." Changed 12/6/2026 (db/047): every
 // requirement CREATED from then on is shared automatically by a trigger on
-// requirements; older ones still show in the Retail Tenant Directory — to
-// Jami and Trey too — only after this is pressed. Either kind disappears from
-// it again on "Stop sharing". What the RTD shows: who it is
-// for, type, size, budget, location, markets, timeline, status, confidence and
-// dates, plus the RTD note. The Details field is never shown there, unless
-// Dan separately turns that on with the "Share Details too" button below
-// (db/048, setRtdShareDetails).
+// requirements (and, since 12/7/2026's db/049, fully shared by default too —
+// see setRtdShareDetails below); older ones still show in the Retail Tenant
+// Directory — to Jami and Trey too — only after this is pressed. Either kind
+// disappears from it again on "Stop sharing". What the RTD shows at this
+// level: who it is for, type, size, budget, location, markets, timeline,
+// status, confidence and dates, plus the RTD note and who represents it
+// (represented_by — always shown once shared at all, it's a routing signal,
+// not contact info). Details and any linked contact info are never shown
+// unless Dan also turns on "Share fully" below (db/048, extended 049).
 export async function setRtdShared(formData: FormData) {
   const id = String(formData.get("id") || "").trim();
   const share = String(formData.get("share") || "") === "1";
@@ -168,12 +171,16 @@ export async function setRtdShared(formData: FormData) {
   revalidateRequirement(id);
 }
 
-// Share Details too (12/6/2026, db/048) — a second, independent button. The
-// button above still only controls whether this requirement shows in the RTD
-// at all; this one controls whether its Details ("Why") field rides along
-// once it does. Flipping this alone has no visible effect unless the
+// Share fully (12/6/2026, db/048; extended 12/7/2026, db/049) — a second,
+// independent button. The button above still only controls whether this
+// requirement shows in the RTD at all; this one controls whether EVERYTHING
+// else rides along once it does — the Details ("Why") field, plus the full
+// contact info (name, title, email, phone) of whoever's linked to it, entity
+// or contact. Flipping this alone has no visible effect unless the
 // requirement is also shared — rtd_requirement() returns nothing at all for
-// an unshared requirement regardless of this flag.
+// an unshared requirement regardless of this flag. New requirements default
+// to fully shared automatically (db/049) — this is for the rarer opt-out case
+// (a colleague's client, something genuinely private).
 export async function setRtdShareDetails(formData: FormData) {
   const id = String(formData.get("id") || "").trim();
   const share = String(formData.get("share_details") || "") === "1";
