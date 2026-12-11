@@ -1,9 +1,12 @@
+import { createHash } from "crypto";
 import { supabase } from "./supabase";
 import { nextDisplayCode } from "./displayCode";
 import { todayCentral } from "./centralDate";
 import { sendIndex, sendLabel, type SendStatus } from "./matchSends";
 import {
   compareMatches,
+  isTaskable,
+  TASK_MIN_PCT,
   sidesOf,
   scoreMatch,
   type MatchListing,
@@ -279,28 +282,64 @@ export async function matchesForRequirement(
 
 // ---------------------------------------------------------------------------
 // Tasks for strong matches (the sweep's output, design doc §8)
+// Reworked 12/11/2026 (listing-match tuning, migration 051):
+//   - only matches that pass isTaskable() count: strong (knockouts + 3 known
+//     criteria) AND 75%+ AND on a live listing;
+//   - ONE rolled-up task per listing ("3100 S Expressway — 7 buyer matches"),
+//     buyers and scores in the description; new pairs are appended to the
+//     listing's open match task instead of opening another one;
+//   - tasks only on DAN'S OWN listings (pitch tasks). Matches on outside
+//     listings are returned as "report" for the sweep's daily report and stay
+//     on the property's "Who wants this?" — no task;
+//   - no repeat alerts: listing_match_alerts remembers each pair; a pair is
+//     re-alerted only when the asking price/rent or the requirement's
+//     matching criteria change.
 // ---------------------------------------------------------------------------
 
 export type MatchTaskResult = {
   requirement: string;
+  requirement_id: string;
   pct: number | null;
-  action: "created" | "skipped";
+  /** tasked = added to the listing's match task; report = outside listing, for the sweep report; skipped = not alerted */
+  action: "tasked" | "report" | "skipped";
   reason?: string;
-  task_id?: string;
-  task_code?: string;
 };
 
-/**
- * One Your Move task per strong match on a LIVE listing (sale/land → buyers,
- * lease/sublease → tenants). Never for off-market fits, paused requirements
- * or weak scores. De-duplicated: skipped when an open listing-match task
- * already exists for the same requirement + property, or one was closed on or
- * after the listing's latest observation (a new price observation re-opens
- * the question; the same listing doesn't nag twice).
- */
+export type ListingMatchTask = { id: string; display_code: string; action: "created" | "updated" } | null;
+
+/** Signature of the requirement's matching criteria — a change re-alerts its pairs. */
+function criteriaSig(r: ReqRow): string {
+  const pick = {
+    deal_type: r.deal_type, property_type: r.property_type, sides: r.sides, asset_classes: r.asset_classes,
+    target_markets: r.target_markets, outside_markets: r.outside_markets ?? null, size_min: r.size_min,
+    size_max: r.size_max, acres_min: r.acres_min, acres_max: r.acres_max, budget_min: r.budget_min,
+    budget_max: r.budget_max, cap_rate_min: r.cap_rate_min, tenancy_types: r.tenancy_types,
+    credit_floor: r.credit_floor, min_term_years: r.min_term_years, retail_subtypes: r.retail_subtypes ?? null,
+    investment_profile: r.investment_profile ?? null,
+  };
+  return createHash("sha1").update(JSON.stringify(pick)).digest("hex").slice(0, 16);
+}
+
+function priceSig(l: ListingRow | null | undefined): string {
+  if (!l) return "";
+  return [l.asking_price ?? "", l.asking_rate ?? "", l.rate_basis ?? ""].join("|");
+}
+
+function matchLine(m: RequirementMatch): string {
+  const known = m.met.length + m.missed.length;
+  const parts = [
+    ...m.met.map((c) => `✓ ${c.label}`),
+    ...m.missed.map((c) => `✗ ${c.label}: ${c.detail}`),
+    ...(m.unknown.length ? [`? ${m.unknown.map((c) => c.label).join(", ")}`] : []),
+  ];
+  const sent = m.exchange_note ? ` · ${m.exchange_note}` : "";
+  return `• ${m.label} — ${m.pct}% (${m.met.length} of ${known} known)${sent}\n    ${parts.join(" · ")}`;
+}
+
 export async function createMatchTasks(propertyId: string, opts: { dryRun?: boolean } = {}): Promise<{
   property: PropRow;
   results: MatchTaskResult[];
+  task: ListingMatchTask;
   matches: RequirementMatch[];
 }> {
   const { property, listings, matches } = await matchesForProperty(propertyId);
@@ -308,66 +347,134 @@ export async function createMatchTasks(propertyId: string, opts: { dryRun?: bool
   const today = todayCentral();
   const where = [property.address, property.city].filter(Boolean).join(", ");
 
+  const { data: reqData, error: reqErr } = await supabase
+    .from("requirements")
+    .select(REQ_COLUMNS)
+    .in("id", matches.map((m) => m.requirement_id).length ? matches.map((m) => m.requirement_id) : ["00000000-0000-0000-0000-000000000000"]);
+  if (reqErr) throw new Error(reqErr.message);
+  const reqById = new Map(((reqData ?? []) as unknown as ReqRow[]).map((r) => [r.id, r]));
+
+  const { data: alertData, error: alertErr } = await supabase
+    .from("listing_match_alerts")
+    .select("id, requirement_id, price_sig, criteria_sig, task_id")
+    .eq("property_id", propertyId);
+  if (alertErr) throw new Error(alertErr.message);
+  const alerts = new Map((alertData ?? []).map((a) => [a.requirement_id as string, a]));
+
+  // Pre-12/11 per-pair tasks still count as "already alerted" for their pair.
+  const { data: oldTasks, error: oldErr } = await supabase
+    .from("tasks")
+    .select("id, display_code, status, updated_at, requirement_id")
+    .eq("category", MATCH_TASK_CATEGORY)
+    .eq("property_id", propertyId);
+  if (oldErr) throw new Error(oldErr.message);
+
+  const AVAILABLE = ["active", "price_change", "relisted", "under_contract"];
+  const isDanListing = listings.some((l) => l.is_dan_listing && AVAILABLE.includes(l.status));
+
+  const fresh: { m: RequirementMatch; listing: ListingRow | null; price: string; crit: string; existingId: string | null }[] = [];
   for (const m of matches) {
-    if (!m.strong || m.lane === "off_market") continue;
+    if (!isTaskable(m)) {
+      if (m.strong && m.lane !== "off_market") {
+        results.push({ requirement: m.label, requirement_id: m.requirement_id, pct: m.pct, action: "skipped", reason: `below ${TASK_MIN_PCT}% — on Who wants this? only` });
+      }
+      continue;
+    }
     if (m.sent) {
-      results.push({ requirement: m.label, pct: m.pct, action: "skipped", reason: `already sent (${m.sent.label})` });
+      results.push({ requirement: m.label, requirement_id: m.requirement_id, pct: m.pct, action: "skipped", reason: `already sent (${m.sent.label})` });
       continue;
     }
-    const listing = listings.find((l) => l.listing_type === m.listing_type);
-    const observed = listing?.last_observed_on ?? null;
-
-    const { data: existing, error } = await supabase
-      .from("tasks")
-      .select("id, display_code, status, updated_at")
-      .eq("category", MATCH_TASK_CATEGORY)
-      .eq("requirement_id", m.requirement_id)
-      .eq("property_id", propertyId);
-    if (error) throw new Error(error.message);
-    const open = (existing ?? []).find((t) => t.status === "open");
-    if (open) {
-      results.push({ requirement: m.label, pct: m.pct, action: "skipped", reason: `open task ${open.display_code}`, task_id: open.id });
+    const listing = listings.find((l) => l.listing_type === m.listing_type && AVAILABLE.includes(l.status)) ?? null;
+    const req = reqById.get(m.requirement_id);
+    const price = priceSig(listing);
+    const crit = req ? criteriaSig(req) : "";
+    const prior = alerts.get(m.requirement_id);
+    if (prior && prior.price_sig === price && prior.criteria_sig === crit) {
+      results.push({ requirement: m.label, requirement_id: m.requirement_id, pct: m.pct, action: "skipped", reason: "already alerted — price and requirement unchanged" });
       continue;
     }
-    const closedSince = (existing ?? []).find((t) => observed && t.updated_at.slice(0, 10) >= observed);
-    if (closedSince) {
-      results.push({ requirement: m.label, pct: m.pct, action: "skipped", reason: `already worked (${closedSince.display_code}) since the last price observation` });
-      continue;
+    if (!prior) {
+      const observed = listing?.last_observed_on ?? null;
+      const old = (oldTasks ?? []).find(
+        (t) => t.requirement_id === m.requirement_id && (t.status === "open" || (observed && t.updated_at.slice(0, 10) >= observed))
+      );
+      if (old) {
+        results.push({ requirement: m.label, requirement_id: m.requirement_id, pct: m.pct, action: "skipped", reason: `already alerted (${old.display_code})` });
+        continue;
+      }
     }
-    if (opts.dryRun) {
-      results.push({ requirement: m.label, pct: m.pct, action: "skipped", reason: "dry run" });
-      continue;
-    }
-
-    const who = m.parties.find((p) => p.entity_id) ?? m.parties[0] ?? null;
-    const lines = [
-      `${m.pct}% match (${m.met.length} of ${m.met.length + m.missed.length} known criteria) — ${m.lane === "buyer" ? "sale listing vs. buy-side requirement" : "lease listing vs. tenant requirement"}.`,
-      ...m.met.map((c) => `✓ ${c.label}: ${c.detail}`),
-      ...m.missed.map((c) => `✗ ${c.label}: ${c.detail}`),
-      ...m.unknown.map((c) => `? ${c.label}: ${c.detail}`),
-      m.exchange_note,
-      listing?.is_dan_listing ? "This is one of Dan's listings — pitch it." : null,
-    ].filter(Boolean);
-
-    const display_code = await nextDisplayCode("tasks", "TASK");
-    const { data: task, error: insErr } = await supabase
-      .from("tasks")
-      .insert({
-        display_code,
-        title: `Listing match: ${who?.name ?? m.requirement.display_code} → ${where} (${m.pct}%)`,
-        description: lines.join("\n"),
-        due_date: today,
-        status: "open",
-        category: MATCH_TASK_CATEGORY,
-        requirement_id: m.requirement_id,
-        property_id: propertyId,
-        entity_id: who?.entity_id ?? null,
-        contact_id: who?.contact_id ?? null,
-      })
-      .select("id, display_code")
-      .single();
-    if (insErr) throw new Error(insErr.message);
-    results.push({ requirement: m.label, pct: m.pct, action: "created", task_id: task.id, task_code: task.display_code });
+    fresh.push({ m, listing, price, crit, existingId: prior?.id ?? null });
   }
-  return { property, results, matches };
+
+  const outcome: MatchTaskResult["action"] = isDanListing ? "tasked" : "report";
+  for (const f of fresh) {
+    results.push({
+      requirement: f.m.label,
+      requirement_id: f.m.requirement_id,
+      pct: f.m.pct,
+      action: opts.dryRun ? "skipped" : outcome,
+      reason: opts.dryRun ? `dry run — would be ${outcome}` : isDanListing ? undefined : "outside listing — sweep report only, no task",
+    });
+  }
+  if (opts.dryRun || !fresh.length) return { property, results, task: null, matches };
+
+  // Dan's listing → one rolled-up pitch task (append to the open one if any).
+  let task: ListingMatchTask = null;
+  if (isDanListing) {
+    const lanes = new Set(fresh.map((f) => f.m.lane));
+    const noun = lanes.size > 1 ? "matches" : lanes.has("tenant") ? "tenant matches" : "buyer matches";
+    const open = (oldTasks ?? []).find((t) => t.status === "open" && !t.requirement_id);
+    const newLines = fresh.map((f) => matchLine(f.m));
+    if (open) {
+      const { data: cur, error: curErr } = await supabase.from("tasks").select("description").eq("id", open.id).single();
+      if (curErr) throw new Error(curErr.message);
+      const desc = `${cur.description ?? ""}\n\nAdded ${today}:\n${newLines.join("\n")}`;
+      const count = (desc.match(/^• /gm) ?? []).length;
+      const { error: upErr } = await supabase
+        .from("tasks")
+        .update({ description: desc, title: `${where} — ${count} ${noun} (your listing)`, due_date: today })
+        .eq("id", open.id);
+      if (upErr) throw new Error(upErr.message);
+      task = { id: open.id, display_code: open.display_code, action: "updated" };
+    } else {
+      const display_code = await nextDisplayCode("tasks", "TASK");
+      const desc = [
+        `This is one of Dan's listings — pitch it. ${fresh.length} requirement${fresh.length === 1 ? "" : "s"} at ${TASK_MIN_PCT}%+ after knockouts:`,
+        ...newLines,
+      ].join("\n");
+      const { data: t, error: insErr } = await supabase
+        .from("tasks")
+        .insert({
+          display_code,
+          title: `${where} — ${fresh.length} ${noun} (your listing)`,
+          description: desc,
+          due_date: today,
+          status: "open",
+          category: MATCH_TASK_CATEGORY,
+          requirement_id: null,
+          property_id: propertyId,
+        })
+        .select("id, display_code")
+        .single();
+      if (insErr) throw new Error(insErr.message);
+      task = { id: t.id, display_code: t.display_code, action: "created" };
+    }
+  }
+
+  // Remember every alerted pair (tasked or reported) so it isn't repeated.
+  const now = new Date().toISOString();
+  const rows = fresh.map((f) => ({
+    requirement_id: f.m.requirement_id,
+    property_id: propertyId,
+    listing_type: f.m.listing_type,
+    pct: f.m.pct,
+    price_sig: f.price,
+    criteria_sig: f.crit,
+    task_id: task?.id ?? null,
+    last_alerted_at: now,
+  }));
+  const { error: lErr } = await supabase.from("listing_match_alerts").upsert(rows, { onConflict: "requirement_id,property_id" });
+  if (lErr) throw new Error(lErr.message);
+
+  return { property, results, task, matches };
 }

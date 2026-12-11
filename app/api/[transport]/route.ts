@@ -2387,22 +2387,25 @@ server.registerTool(
       {
         title: "Find requirement matches (Who wants this?)",
         description:
-          "Phase 4 buyer/tenant matching (migration 037). property_id / requirement_id take the uuid " +
-          "or the display code (PROP-3515, REQ-0013). With property_id: 'Who wants this?' — every " +
-          "active and on-hold requirement scored against the property and its latest listing: sale/" +
-          "land listings vs. buyer/investor/developer requirements (lane buyer), lease/sublease vs. " +
-          "tenant requirements (lane tenant), no live listing = off_market (an owner-conversation " +
-          "angle). Score = met / (met + missed) of the requirement's stated criteria; criteria the " +
-          "listing doesn't state are listed as unknown, not misses. strong = 50%+ with at least 2 " +
-          "criteria known and neither property type nor market missed; on-hold requirements come " +
-          "back paused, never strong. Set create_tasks: true (property_id only) to create one Your " +
-          "Move task (category listing_match) per strong match on a live listing — de-duplicated, so " +
-          "safe to re-run; dry_run previews. With requirement_id instead: the listed properties " +
-          "scored against that requirement; include_off_market adds the top 25 strong off-market " +
-          "fits (slower — scores every property). Each match carries sent (null, or the latest " +
-          "send to that party: label like 'Sent 9/30 by Mark Seger — no response') — don't re-suggest " +
-          "a sent match as new, and create_tasks skips them. Report met/missed/unknown in Claude's " +
-          "words; never message a party from here — log a send Dan made with log_match_send.",
+          "Phase 4 buyer/tenant matching (migration 037; tuned 12/11/2026, migration 051). property_id / " +
+          "requirement_id take the uuid or the display code (PROP-3515, REQ-0013). With property_id: " +
+          "'Who wants this?' — every active and on-hold requirement scored against the property and its " +
+          "latest listing: sale/land listings vs. buyer/investor/developer requirements (lane buyer), " +
+          "lease/sublease vs. tenant requirements (lane tenant), no live listing = off_market. Score = " +
+          "met / (met + missed) of the requirement's stated criteria; unstated ones are unknown, not misses. " +
+          "KNOCKOUTS: a missed sale price (buy side), tenancy type or investment profile = no match whatever " +
+          "the score (not_strong_reason 'knockout: …'). strong = 50%+ with at least 3 criteria known " +
+          "(fewer = 'weak match – requirement incomplete'), no knockout, and neither property type nor " +
+          "market missed; on-hold requirements come back paused, never strong. Set create_tasks: true " +
+          "(property_id only) to alert new strong matches at 75%+: on one of Dan's own listings they go " +
+          "into ONE rolled-up Your Move pitch task for the listing (appended if it's already open); on an " +
+          "outside listing NO task is made — they come back in `report` for the daily sweep report. A " +
+          "listing × requirement pair is alerted once, and again only if the asking price/rent or the " +
+          "requirement's criteria change; dry_run previews. With requirement_id instead: the listed " +
+          "properties scored against that requirement; include_off_market adds the top 25 strong " +
+          "off-market fits (slower). Each match carries sent (null, or the latest send to that party) — " +
+          "don't re-suggest a sent match as new. Report met/missed/unknown in Claude's words; never " +
+          "message a party from here — log a send Dan made with log_match_send.",
         inputSchema: {
           property_id: z.string().optional(),
           requirement_id: z.string().optional(),
