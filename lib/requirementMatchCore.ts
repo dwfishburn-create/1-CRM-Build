@@ -10,7 +10,8 @@
 //
 // Guards on "strong" (confirmed by Dan 11/14/2026, with the acres gate and
 // outside_markets added the same day — migration 038):
-//   - strong needs at least 2 criteria actually known (met or missed);
+//   - strong needs at least 2 criteria actually known (met or missed) —
+//     raised to 3 on 12/11/2026, see MIN_KNOWN_CRITERIA below;
 //   - strong needs the asset class AND the market not to be a miss (an
 //     Omaha-only buyer is not a strong match for a Lincoln listing just
 //     because the property type fits — 2 known criteria, 1 met = 50%);
@@ -35,6 +36,22 @@
 //   - an investor-only requirement is never a strong match on a VACANT
 //     listing unless it asked for value_add or redevelopment (12/5: the
 //     vacant 8404 N 30th box scored 100% for an income buyer).
+//
+// Match tuning (12/11/2026, Dan — the 12/7 run made 193 tasks and the 12/10
+// run 16 on one Burger King, 3100 S Expressway CB):
+//   - KNOCKOUTS: sale price (buy side only — a tenant's rent budget is still
+//     scored, not pass/fail), tenancy (single-tenant NNN / multi-tenant /
+//     owner-user …) and investment profile (value-add / stabilized) are
+//     pass/fail. A miss on any of them = no match, whatever the score
+//     (Tabani wants $40M+, Rental City wants owner-user, Drake wants value-add).
+//     An UNKNOWN knockout criterion is still unknown, not a miss.
+//   - MINIMUM KNOWN: strong needs at least MIN_KNOWN_CRITERIA (3) criteria
+//     known — "100%" on 2 known criteria reads "weak match – requirement
+//     incomplete" instead (was 2, 11/14).
+//   - TASK THRESHOLD: a strong match only becomes a task at TASK_MIN_PCT
+//     (75%) or better; 50–74% strong matches stay on the property's
+//     "Who wants this?" and the requirement's "Possible matches" only.
+//     See isTaskable(); tasks themselves are built in lib/requirementMatch.ts.
 
 export type Side = "tenant" | "buyer" | "investor" | "developer";
 export type Market = "omaha_metro" | "lincoln" | "greater_nebraska" | "cb_western_iowa";
@@ -117,10 +134,28 @@ export type MatchResult = {
   paused: boolean;
   /** Why a 50%+ match isn't strong (null when strong or under 50%). */
   not_strong_reason: string | null;
+  /** Knockout criteria that were missed (12/11/2026) — any entry = no match. */
+  knockouts: string[];
   exchange_note: string | null;
 };
 
 const BUY_SIDES: Side[] = ["buyer", "investor", "developer"];
+
+/** Strong needs at least this many criteria known (met or missed). Dan, 12/11/2026. */
+export const MIN_KNOWN_CRITERIA = 3;
+/** A strong match only becomes a task at this score or better. Dan, 12/11/2026. */
+export const TASK_MIN_PCT = 75;
+/** Pass/fail criteria: a miss on any of these = no match, whatever the score. */
+export const KNOCKOUT_LABELS: Record<string, string> = {
+  budget: "price",
+  tenancy: "tenancy",
+  profile: "investment profile",
+};
+
+/** A match worth a task: strong, on a live listing, 75%+. */
+export function isTaskable(m: Pick<MatchResult, "strong" | "lane" | "pct">): boolean {
+  return m.strong && m.lane !== "off_market" && (m.pct ?? 0) >= TASK_MIN_PCT;
+}
 const AVAILABLE = new Set(["active", "price_change", "relisted", "under_contract"]);
 
 // ---------------------------------------------------------------------------
@@ -382,14 +417,20 @@ export function scoreMatch(
   const score = known ? met.length / known : null;
   const paused = req.status === "on_hold";
   const wantsAcres = req.acres_min !== null || req.acres_max !== null;
+  // Price is a knockout on the buy side only: a tenant's rent budget stays a
+  // scored criterion (rents flex with concessions; 4930 L St / Nebraska Table).
+  const knockouts = missed
+    .filter((c) => c.key in KNOCKOUT_LABELS && !(c.key === "budget" && lane === "tenant"))
+    .map((c) => KNOCKOUT_LABELS[c.key]);
   let not_strong_reason: string | null = null;
   if (score !== null && score >= 0.5 && !paused) {
     if (missed.some((c) => c.key === "asset_class")) not_strong_reason = "property type missed";
     else if (missed.some((c) => c.key === "market")) not_strong_reason = "market missed";
+    else if (knockouts.length) not_strong_reason = `knockout: ${knockouts.join(", ")}`;
     else if (missed.some((c) => c.key === "retail_subtype")) not_strong_reason = "retail type missed";
     else if (wantsAcres && missed.some((c) => c.key === "acres")) not_strong_reason = "land size missed";
     else if (wantsAcres && unknown.some((c) => c.key === "acres")) not_strong_reason = "acres unknown";
-    else if (known < 2) not_strong_reason = "too little known";
+    else if (known < MIN_KNOWN_CRITERIA) not_strong_reason = "weak match – requirement incomplete";
     else if (
       sides.includes("investor") &&
       !sides.some((x) => x === "buyer" || x === "developer") &&
@@ -421,6 +462,7 @@ export function scoreMatch(
     strong,
     paused,
     not_strong_reason,
+    knockouts,
     exchange_note,
   };
 }
