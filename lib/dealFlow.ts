@@ -27,8 +27,12 @@ export const DF_CATEGORIES: DealFlowCategoryDef[] = [
   { key: "shown", label: "Shown to a buyer", color: "#7c3aed" },
   { key: "market", label: "Market sale listings", color: "#d97706" },
   { key: "off_market", label: "Off-market buyer targets", color: "#0d9488" },
-  { key: "sale_comp", label: "Sale comps", color: "#2563eb" },
+  { key: "sale_comp", label: "Recent top 12 sales", color: "#2563eb" },
 ];
+
+// 12/11/2026 (Dan): a general sale-comps toggle alongside the curated set.
+// Any property with a sale_comps row; slate like the All-layers comp layer.
+export const DF_ALL_SALE_COMPS = { label: "All sale comps", color: "#334155" };
 
 export const DF_CATEGORY_BY_KEY: Record<DealFlowCategory, DealFlowCategoryDef> = Object.fromEntries(
   DF_CATEGORIES.map((c) => [c.key, c])

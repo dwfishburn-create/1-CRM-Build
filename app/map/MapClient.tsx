@@ -8,7 +8,7 @@ import { withinPolygon } from "@/lib/geo";
 import { saveTerritory, deleteTerritory } from "./actions";
 import type { MapProperty, SavedPolygonRow, ProjectOption } from "./page";
 import { LAYERS, LAYER_BY_KEY, layerForDeal, isCurrentProject, type LayerKey } from "@/lib/mapLayers";
-import { DF_CATEGORIES, DF_CATEGORY_BY_KEY, type DealFlowCategory } from "@/lib/dealFlow";
+import { DF_ALL_SALE_COMPS, DF_CATEGORIES, DF_CATEGORY_BY_KEY, type DealFlowCategory } from "@/lib/dealFlow";
 
 export type MapView = "all" | "dealflow";
 
@@ -181,6 +181,7 @@ export default function MapClient({
   const [dfFilter, setDfFilter] = useState<Record<DealFlowCategory, boolean>>(
     () => Object.fromEntries(DF_CATEGORIES.map((c) => [c.key, true])) as Record<DealFlowCategory, boolean>
   );
+  const [dfAllSaleComps, setDfAllSaleComps] = useState(false);
   const [panelOpen, setPanelOpen] = useState(initialView !== "dealflow");
   const dealFlowView = view === "dealflow";
 
@@ -341,12 +342,14 @@ export default function MapClient({
         const df = p.deal_flow ?? null;
         let marker: CircleMarker;
         if (dealFlowView) {
-          if (!df || !dfFilter[df.category]) continue;
+          const dfOn = !!df && dfFilter[df.category];
+          const compOn = dfAllSaleComps && (p.layers ?? []).includes("sale_comps");
+          if (!dfOn && !compOn) continue;
           marker = L.circleMarker([p.latitude, p.longitude], {
-            radius: 9,
+            radius: dfOn ? 9 : 7,
             color: "#ffffff",
             weight: 2,
-            fillColor: DF_CATEGORY_BY_KEY[df.category].color,
+            fillColor: dfOn ? DF_CATEGORY_BY_KEY[df!.category].color : DF_ALL_SALE_COMPS.color,
             fillOpacity: 0.95,
           });
         } else {
@@ -468,18 +471,24 @@ export default function MapClient({
         const notesLine = p.notes
           ? `<div style="margin-top:4px;color:#4b5563">${esc(p.notes.slice(0, 160))}${p.notes.length > 160 ? "…" : ""}</div>`
           : "";
-        // Thumbnail (migration 035): stored photo if we have one, else a Mapbox
-        // satellite crop of the pin. Popup HTML is only parsed when opened, so
-        // images load lazily — nothing is fetched for the thousands of closed pins.
-        const sat =
-          MAPBOX_TOKEN && p.latitude != null && p.longitude != null
-            ? `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/pin-s+e11d48(${p.longitude},${p.latitude})/${p.longitude},${p.latitude},17,0/300x150@2x?access_token=${encodeURIComponent(MAPBOX_TOKEN)}`
-            : null;
-        const thumb = p.photo_url || sat;
-        const thumbLine = thumb
-          ? `<a href="/properties/${esc(p.id)}"><img src="${esc(thumb)}" alt="" loading="lazy" style="display:block;width:100%;height:150px;object-fit:cover;border-radius:4px;margin-bottom:6px;background:#e5e7eb"${
-              p.photo_url && sat ? ` onerror="this.onerror=null;this.src='${esc(sat)}'"` : ""
-            }/></a>${p.photo_url ? "" : `<div style="font-size:10px;color:#6b7280;margin:-4px 0 4px">Satellite view — no photo on file</div>`}`
+        // Thumbnail: the stored photo (migration 035) if we have one, else a
+        // Google Street View embed of the pin. 12/11/2026 (Dan): no aerials on
+        // the cards. Popup HTML is only parsed when opened, so nothing loads
+        // for the thousands of closed pins.
+        const hasLL = p.latitude != null && p.longitude != null;
+        const svEmbed = hasLL
+          ? `https://maps.google.com/maps?layer=c&cbll=${p.latitude},${p.longitude}&cbp=11,0,0,0,0&output=svembed`
+          : null;
+        const svLink = hasLL
+          ? `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.latitude},${p.longitude}`
+          : null;
+        const thumbLine = p.photo_url
+          ? `<a href="/properties/${esc(p.id)}"><img src="${esc(p.photo_url)}" alt="" loading="lazy" style="display:block;width:100%;height:150px;object-fit:cover;border-radius:4px;margin-bottom:6px;background:#e5e7eb" onerror="this.style.display='none'"/></a>`
+          : svEmbed
+            ? `<iframe src="${esc(svEmbed)}" loading="lazy" style="display:block;width:100%;height:150px;border:0;border-radius:4px;margin-bottom:2px;background:#e5e7eb" referrerpolicy="no-referrer-when-downgrade"></iframe><div style="font-size:10px;color:#6b7280;margin:0 0 4px">Street View — no photo on file · drag to look around</div>`
+            : "";
+        const svLine = svLink
+          ? `<div style="margin-top:4px"><a href="${esc(svLink)}" target="_blank" rel="noopener" style="text-decoration:underline">Open Street View →</a></div>`
           : "";
         marker.bindPopup(
           `<div style="width:300px;color:#111827">
@@ -500,6 +509,7 @@ export default function MapClient({
             ${saleCompLines ? `<div style="margin-top:4px"><b>Sale comps</b>${saleCompLines}</div>` : ""}
             ${leaseCompLines ? `<div style="margin-top:4px"><b>Lease comps</b>${leaseCompLines}</div>` : ""}
             ${linkLines ? `<div style="margin-top:4px">${linkLines}</div>` : ""}
+            ${svLine}
             ${priorityLine}
             ${notesLine}
           </div>`,
@@ -514,7 +524,7 @@ export default function MapClient({
     return () => {
       cancelled = true;
     };
-  }, [mapReady, properties, statusFilter, layerFilter, dealFlowView, dfFilter]);
+  }, [mapReady, properties, statusFilter, layerFilter, dealFlowView, dfFilter, dfAllSaleComps]);
 
   // ---- Matched properties are a pure derivation of the active ring ----
   const matched = activeRing ? withinPolygon(properties, activeRing) : null;
@@ -617,6 +627,17 @@ export default function MapClient({
                   </label>
                 );
               })}
+              <label className="flex items-center gap-2 cursor-pointer border-t border-gray-200 pt-1">
+                <input type="checkbox" checked={dfAllSaleComps} onChange={(e) => setDfAllSaleComps(e.target.checked)} />
+                <span
+                  className="inline-block w-3 h-3 rounded-full border border-gray-800 shrink-0"
+                  style={{ backgroundColor: DF_ALL_SALE_COMPS.color }}
+                />
+                <span className="flex-1">{DF_ALL_SALE_COMPS.label}</span>
+                <span className="text-gray-400">
+                  {properties.filter((p) => p.latitude != null && (p.layers ?? []).includes("sale_comps")).length}
+                </span>
+              </label>
               <div className="text-gray-400 pt-1">
                 Properties linked to DF-Deal Flow, colored by their link note. Internal: popups show buyers and sends.
                 {(() => {
