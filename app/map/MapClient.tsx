@@ -331,9 +331,13 @@ export default function MapClient({
               .map((o) => esc(o.name) + (o.is_current ? "" : " (former)"))
               .join("; ")}</div>`
           : `<div><b>Owner:</b> <i>not linked</i></div>`;
-        const compLines = (p.comps ?? [])
-          .map((c) => `<div>${c.kind === "sale" ? "Sold" : "Leased"} ${esc(c.date ?? "")} · ${esc(c.summary)}</div>`)
-          .join("");
+        const compLinesFor = (kind: "sale" | "lease") =>
+          (p.comps ?? [])
+            .filter((c) => c.kind === kind)
+            .map((c) => `<div>${kind === "sale" ? "Sold" : "Leased"} ${esc(c.date ?? "")} · ${esc(c.summary)}</div>`)
+            .join("");
+        const saleCompLines = compLinesFor("sale");
+        const leaseCompLines = compLinesFor("lease");
         const linkLines = (p.links ?? [])
           .map((l) =>
             l.url
@@ -372,7 +376,8 @@ export default function MapClient({
             <div>Research: ${esc(STATUS_LABEL[status] ?? status)} · Market: ${esc(p.market_status ?? "—")}</div>
             ${ownerLine}
             ${dealLines ? `<div style="margin-top:4px"><b>Deals</b>${dealLines}</div>` : ""}
-            ${compLines ? `<div style="margin-top:4px"><b>Comps</b>${compLines}</div>` : ""}
+            ${saleCompLines ? `<div style="margin-top:4px"><b>Sale comps</b>${saleCompLines}</div>` : ""}
+            ${leaseCompLines ? `<div style="margin-top:4px"><b>Lease comps</b>${leaseCompLines}</div>` : ""}
             ${linkLines ? `<div style="margin-top:4px">${linkLines}</div>` : ""}
             ${priorityLine}
             ${notesLine}

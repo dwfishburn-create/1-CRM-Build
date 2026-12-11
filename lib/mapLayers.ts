@@ -23,7 +23,8 @@ export type LayerKey =
   | "renewal_historical"
   | "advisory"
   | "market"
-  | "comps"
+  | "sale_comps"
+  | "lease_comps"
   | "realnex"
   | "other";
 
@@ -62,7 +63,9 @@ export const LAYERS: LayerDef[] = [
   { key: "renewal_historical", group: "renewal", label: "Renewals — historical", color: "#93c5fd", historical: true, defaultOn: false },
   { key: "advisory", group: "advisory", label: "BOVs / advisory", color: "#be185d", historical: false, defaultOn: false },
   { key: "market", group: "market", label: "Market listings (on market)", color: "#d97706", historical: false, defaultOn: true },
-  { key: "comps", group: "comps", label: "Comps (sale / lease)", color: "#334155", historical: false, defaultOn: false },
+  // Split 12/10/2026 (Dan): sale and lease comps are separate toggles.
+  { key: "sale_comps", group: "comps", label: "Sale comps", color: "#334155", historical: false, defaultOn: false },
+  { key: "lease_comps", group: "comps", label: "Lease comps", color: "#a16207", historical: false, defaultOn: false },
   { key: "realnex", group: "realnex", label: "RealNex properties (imported 11/10)", color: "#64748b", historical: false, defaultOn: false },
   { key: "other", group: "other", label: "Other researched properties", color: "#16a34a", historical: false, defaultOn: false },
 ];
@@ -122,7 +125,8 @@ export function layerForDeal(d: DealLink): LayerKey | null {
 export function layersForProperty(input: {
   deals: DealLink[];
   market_status: string | null;
-  hasComp: boolean;
+  hasSaleComp: boolean;
+  hasLeaseComp: boolean;
   source_system?: string | null;
 }): LayerKey[] {
   const set = new Set<LayerKey>();
@@ -131,7 +135,8 @@ export function layersForProperty(input: {
     if (l) set.add(l);
   }
   if (input.market_status === "on_market") set.add("market");
-  if (input.hasComp) set.add("comps");
+  if (input.hasSaleComp) set.add("sale_comps");
+  if (input.hasLeaseComp) set.add("lease_comps");
   // Imported RealNex rows Dan hasn't worked yet get their own toggle (off by
   // default) so ~3,800 pins don't bury his own deals.
   if (set.size === 0) set.add(input.source_system === "realnex" ? "realnex" : "other");
