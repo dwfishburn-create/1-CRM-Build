@@ -245,7 +245,7 @@ export default async function MapPage() {
         .map((o) => ({ name: o.entity!.name, is_current: o.is_current })),
       comps,
       links: (linksBy.get(p.id) ?? []).map((l) => ({ label: l.label, url: l.url })),
-      layers: layersForProperty({ deals: d, market_status: p.market_status, hasComp: comps.length > 0, source_system: p.source_system }),
+      layers: layersForProperty({ deals: d, market_status: p.market_status, hasSaleComp: comps.some((c) => c.kind === "sale"), hasLeaseComp: comps.some((c) => c.kind === "lease"), source_system: p.source_system }),
     };
   });
 
