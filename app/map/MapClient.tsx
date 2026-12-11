@@ -30,6 +30,17 @@ const SEND_RESPONSE_LABEL: Record<string, string> = {
 const MAPBOX_TOKEN = (process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "").trim();
 const MAPBOX_URL = `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/{z}/{x}/{y}@2x?access_token=${MAPBOX_TOKEN}`;
 
+// Loose name match for linking comp parties to CRM records: case, punctuation
+// and entity suffixes (LLC, Inc, Corp…) don't matter.
+function normName(v: string): string {
+  return v
+    .toLowerCase()
+    .replace(/[.,'’&]/g, " ")
+    .replace(/\b(llc|l l c|inc|corp|corporation|co|company|lp|llp|ltd|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function esc(v: string | number | null | undefined): string {
   return String(v ?? "")
     .replace(/&/g, "&amp;")
@@ -369,18 +380,58 @@ export default function MapClient({
             }</div>`;
           })
           .join("");
+        const lnk = (href: string, text: string) =>
+          `<a href="${esc(href)}" style="text-decoration:underline;color:#1d4ed8">${esc(text)}</a>`;
+        // Any comp party whose name matches a CRM entity/contact tied to this
+        // property becomes a link to that record.
+        const recordByName = new Map<string, string>();
+        for (const o of p.owners ?? []) recordByName.set(normName(o.name), `/entities/${o.id}`);
+        for (const x of p.people ?? []) {
+          const href = x.kind === "contact" ? `/contacts/${x.id}` : `/entities/${x.id}`;
+          if (!recordByName.has(normName(x.name))) recordByName.set(normName(x.name), href);
+        }
+        const partyHtml = (name: string) => {
+          const key = normName(name);
+          let href = recordByName.get(key);
+          if (!href && key.length >= 5) {
+            // "Federal Realty" ↔ "Federal Realty Investment Trust"
+            for (const [k, h] of recordByName) {
+              if (k.length >= 5 && (k.startsWith(key + " ") || key.startsWith(k + " "))) {
+                href = h;
+                break;
+              }
+            }
+          }
+          return href ? lnk(href, name) : esc(name);
+        };
         const ownerLine = (p.owners ?? []).length
           ? `<div><b>Owner:</b> ${(p.owners ?? [])
-              .map((o) => esc(o.name) + (o.is_current ? "" : " (former)"))
+              .map((o) => lnk(`/entities/${o.id}`, o.name) + (o.is_current ? "" : " (former)"))
               .join("; ")}</div>`
           : `<div><b>Owner:</b> <i>not linked</i></div>`;
+        const people = p.people ?? [];
+        const peopleLines = people.length
+          ? `<div style="margin-top:4px"><b>Contacts</b>${people
+              .slice(0, 8)
+              .map(
+                (x) =>
+                  `<div>${lnk(x.kind === "contact" ? `/contacts/${x.id}` : `/entities/${x.id}`, x.name)}${
+                    x.role ? ` · ${esc(x.role)}` : ""
+                  }${x.via ? ` <span style="color:#6b7280">(${esc(x.via)})</span>` : ""}</div>`
+              )
+              .join("")}${people.length > 8 ? `<div style="color:#6b7280">+${people.length - 8} more on the property page</div>` : ""}</div>`
+          : "";
         const compLinesFor = (kind: "sale" | "lease") =>
           (p.comps ?? [])
             .filter((c) => c.kind === kind)
             .map(
               (c) =>
                 `<div>${kind === "sale" ? "Sold" : "Leased"} ${esc(c.date ?? "")} · ${esc(c.summary)}${
-                  c.parties ? `<div style="padding-left:10px;color:#4b5563">${esc(c.parties)}</div>` : ""
+                  c.parties.length
+                    ? `<div style="padding-left:10px;color:#4b5563">${c.parties
+                        .map((x) => `${esc(x.label)}: ${partyHtml(x.name)}`)
+                        .join(" · ")}</div>`
+                    : ""
                 }</div>`
             )
             .join("");
@@ -444,6 +495,7 @@ export default function MapClient({
             ${dfBlock}
             <div>Research: ${esc(STATUS_LABEL[status] ?? status)} · Market: ${esc(p.market_status ?? "—")}</div>
             ${ownerLine}
+            ${peopleLines}
             ${dealLines ? `<div style="margin-top:4px"><b>Deals</b>${dealLines}</div>` : ""}
             ${saleCompLines ? `<div style="margin-top:4px"><b>Sale comps</b>${saleCompLines}</div>` : ""}
             ${leaseCompLines ? `<div style="margin-top:4px"><b>Lease comps</b>${leaseCompLines}</div>` : ""}
