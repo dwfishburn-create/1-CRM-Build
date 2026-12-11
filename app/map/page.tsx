@@ -28,8 +28,18 @@ export type MapProperty = {
   // Derived server-side for the 11/10/2026 map hub (lib/mapLayers.ts).
   layers?: LayerKey[];
   deals?: DealLink[];
-  owners?: { name: string; is_current: boolean }[];
-  comps?: { kind: "sale" | "lease"; date: string | null; summary: string; parties: string | null }[];
+  owners?: { id: string; name: string; is_current: boolean }[];
+  // 12/11/2026: buyer/seller/landlord stay as typed on the comp; the popup
+  // hyperlinks any name that matches a CRM entity/contact tied to the property.
+  comps?: {
+    kind: "sale" | "lease";
+    date: string | null;
+    summary: string;
+    parties: { label: string; name: string }[];
+  }[];
+  // People tied to the property in the CRM: owner entities' contacts
+  // (contact_entities) and property_contacts (buyer/seller/broker, any role).
+  people?: { kind: "contact" | "entity"; id: string; name: string; role: string | null; via: string | null }[];
   links?: { label: string; url: string | null }[];
   // Deal Flow view (12/10/2026): set only for properties linked to DF-Deal Flow.
   deal_flow?: DealFlowInfo | null;
@@ -91,7 +101,16 @@ type DealRow = {
   notes: string | null;
   project: { id: string; project_code: string; project_type: string | null; client_name: string | null; status: string | null } | null;
 };
-type OwnerRow = { property_id: string; is_current: boolean; entity: { name: string } | null };
+type OwnerRow = { property_id: string; is_current: boolean; entity: { id: string; name: string } | null };
+type PersonRef = { id: string; first_name: string | null; last_name: string | null };
+type PropContactRow = {
+  property_id: string;
+  role: string | null;
+  is_current: boolean;
+  contact: PersonRef | PersonRef[] | null;
+  entity: { id: string; name: string } | { id: string; name: string }[] | null;
+};
+type ContactEntityRow = { entity_id: string; role: string | null; contact: PersonRef | PersonRef[] | null };
 type SaleCompRow = { property_id: string; sale_date: string | null; sale_price: number | null; price_per_sf: number | null; cap_rate: number | null; buyer: string | null; seller: string | null };
 type LeaseCompRow = { property_id: string; lease_date: string | null; tenant: string | null; sf: number | null; final_rent: number | null; asking_rent: number | null; landlord: string | null };
 type SendRow = {
@@ -144,7 +163,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
     priceBy.set(r.property_id, priceBy.has(r.property_id) ? `${priceBy.get(r.property_id)} | ${line}` : line);
   }
 
-  const [props, deals, owners, saleComps, leaseComps, links, { data: savedPolygons }, { data: projects }, sends, reqParties] =
+  const [props, deals, owners, saleComps, leaseComps, links, { data: savedPolygons }, { data: projects }, sends, reqParties, propContacts, contactEntities] =
     await Promise.all([
       fetchAll<MapProperty>((a, b) =>
         supabase
@@ -166,7 +185,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
       fetchAll<OwnerRow>((a, b) =>
         supabase
           .from("property_owner")
-          .select("property_id, is_current, entity:entities(name)")
+          .select("property_id, is_current, entity:entities(id, name)")
           .range(a, b)
           .returns<OwnerRow[]>()
       ),
@@ -224,6 +243,20 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
           .range(a, b)
           .returns<ReqPartyRow[]>()
       ),
+      fetchAll<PropContactRow>((a, b) =>
+        supabase
+          .from("property_contacts")
+          .select("property_id, role, is_current, contact:contacts(id, first_name, last_name), entity:entities(id, name)")
+          .range(a, b)
+          .returns<PropContactRow[]>()
+      ),
+      fetchAll<ContactEntityRow>((a, b) =>
+        supabase
+          .from("contact_entities")
+          .select("entity_id, role, contact:contacts(id, first_name, last_name)")
+          .range(a, b)
+          .returns<ContactEntityRow[]>()
+      ),
     ]);
 
   const group = <T extends { property_id: string }>(rows: T[]) => {
@@ -241,6 +274,13 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
   const leaseBy = group(leaseComps.data);
   const linksBy = group(links.data);
   const sendsBy = group(sends.data);
+  const propContactsBy = group(propContacts.data);
+  const contactsByEntity = new Map<string, ContactEntityRow[]>();
+  for (const r of contactEntities.data) {
+    const list = contactsByEntity.get(r.entity_id) ?? [];
+    list.push(r);
+    contactsByEntity.set(r.entity_id, list);
+  }
   // A requirement's buyer = its first linked entity, else its first person.
   const buyerByReq = new Map<string, string>();
   for (const r of reqParties.data) {
@@ -286,7 +326,10 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
         summary: [money(c.sale_price), c.price_per_sf ? `$${c.price_per_sf}/SF` : null, c.cap_rate ? `${c.cap_rate}% cap` : null]
           .filter(Boolean)
           .join(" · ") || "Sale (price unknown)",
-        parties: [c.buyer ? `Buyer: ${c.buyer}` : null, c.seller ? `Seller: ${c.seller}` : null].filter(Boolean).join(" · ") || null,
+        parties: [
+          c.buyer ? { label: "Buyer", name: c.buyer } : null,
+          c.seller ? { label: "Seller", name: c.seller } : null,
+        ].filter((x): x is { label: string; name: string } => x != null),
       })),
       ...(leaseBy.get(p.id) ?? []).map((c) => ({
         kind: "lease" as const,
@@ -294,7 +337,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
         summary: [c.tenant, c.sf ? `${c.sf.toLocaleString()} SF` : null, c.final_rent ?? c.asking_rent ? `$${c.final_rent ?? c.asking_rent}/SF` : null]
           .filter(Boolean)
           .join(" · ") || "Lease",
-        parties: c.landlord ? `Landlord: ${c.landlord}` : null,
+        parties: c.landlord ? [{ label: "Landlord", name: c.landlord }] : [],
       })),
     ];
     return {
@@ -308,7 +351,8 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
       deals: d,
       owners: (ownersBy.get(p.id) ?? [])
         .filter((o) => o.entity)
-        .map((o) => ({ name: o.entity!.name, is_current: o.is_current })),
+        .map((o) => ({ id: o.entity!.id, name: o.entity!.name, is_current: o.is_current })),
+      people: peopleFor(p.id),
       comps,
       links: (linksBy.get(p.id) ?? []).map((l) => ({ label: l.label, url: l.url })),
       deal_flow,
@@ -316,9 +360,35 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
     };
   });
 
+  function peopleFor(propertyId: string): NonNullable<MapProperty["people"]> {
+    const out: NonNullable<MapProperty["people"]> = [];
+    const seen = new Set<string>();
+    const add = (x: NonNullable<MapProperty["people"]>[number]) => {
+      const k = `${x.kind}:${x.id}:${x.via ?? ""}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(x);
+    };
+    for (const r of propContactsBy.get(propertyId) ?? []) {
+      const c = one(r.contact);
+      const e = one(r.entity);
+      const role = r.role ? `${r.role}${r.is_current ? "" : " (former)"}` : null;
+      if (c) add({ kind: "contact", id: c.id, name: personName(c) ?? "—", role, via: e?.name ?? null });
+      else if (e) add({ kind: "entity", id: e.id, name: e.name, role, via: null });
+    }
+    for (const o of ownersBy.get(propertyId) ?? []) {
+      if (!o.entity) continue;
+      for (const ce of contactsByEntity.get(o.entity.id) ?? []) {
+        const c = one(ce.contact);
+        if (c) add({ kind: "contact", id: c.id, name: personName(c) ?? "—", role: ce.role, via: o.entity.name });
+      }
+    }
+    return out;
+  }
+
   const ownerLinkedPropertyIds = Array.from(new Set(owners.data.map((r) => r.property_id)));
   const loadError =
-    [props, deals, owners, saleComps, leaseComps, links, sends, reqParties].map((r) => r.error).find(Boolean) ?? null;
+    [props, deals, owners, saleComps, leaseComps, links, sends, reqParties, propContacts, contactEntities].map((r) => r.error).find(Boolean) ?? null;
 
   return (
     <MapClient
