@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import MapClient from "./MapClient";
 import { layersForProperty, type DealLink, type LayerKey } from "@/lib/mapLayers";
+import { DF_PROJECT_CODE, dealFlowCategory, type DealFlowInfo, type DealFlowSend } from "@/lib/dealFlow";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,8 @@ export type MapProperty = {
   owners?: { name: string; is_current: boolean }[];
   comps?: { kind: "sale" | "lease"; date: string | null; summary: string }[];
   links?: { label: string; url: string | null }[];
+  // Deal Flow view (12/10/2026): set only for properties linked to DF-Deal Flow.
+  deal_flow?: DealFlowInfo | null;
 };
 
 type PriceSummaryRow = {
@@ -85,18 +88,39 @@ async function fetchAll<T>(
 type DealRow = {
   property_id: string;
   status: string | null;
+  notes: string | null;
   project: { id: string; project_code: string; project_type: string | null; client_name: string | null; status: string | null } | null;
 };
 type OwnerRow = { property_id: string; is_current: boolean; entity: { name: string } | null };
 type SaleCompRow = { property_id: string; sale_date: string | null; sale_price: number | null; price_per_sf: number | null; cap_rate: number | null };
 type LeaseCompRow = { property_id: string; lease_date: string | null; tenant: string | null; sf: number | null; final_rent: number | null; asking_rent: number | null };
+type SendRow = {
+  display_code: string | null;
+  requirement_id: string;
+  property_id: string;
+  sent_on: string | null;
+  response: string | null;
+  requirement: { display_code: string | null } | { display_code: string | null }[] | null;
+  contact: { first_name: string | null; last_name: string | null } | { first_name: string | null; last_name: string | null }[] | null;
+};
+type ReqPartyRow = {
+  requirement_id: string;
+  entity: { name: string } | { name: string }[] | null;
+  contact: { first_name: string | null; last_name: string | null } | { first_name: string | null; last_name: string | null }[] | null;
+};
+const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
+const personName = (c: { first_name: string | null; last_name: string | null } | null) =>
+  c ? [c.first_name, c.last_name].filter(Boolean).join(" ") || null : null;
+
 type LinkRow = { property_id: string; label: string; url: string | null };
 
 function money(n: number | null | undefined) {
   return n == null ? null : `$${Math.round(n).toLocaleString()}`;
 }
 
-export default async function MapPage() {
+export default async function MapPage({ searchParams }: PageProps<"/map">) {
+  const sp = await searchParams;
+  const initialView = (Array.isArray(sp.view) ? sp.view[0] : sp.view) === "dealflow" ? "dealflow" : "all";
   // Listing price summary (migration 036) — small table, one row per listing.
   const { data: priceSummary } = await supabase
     .from("listing_price_summary")
@@ -120,7 +144,7 @@ export default async function MapPage() {
     priceBy.set(r.property_id, priceBy.has(r.property_id) ? `${priceBy.get(r.property_id)} | ${line}` : line);
   }
 
-  const [props, deals, owners, saleComps, leaseComps, links, { data: savedPolygons }, { data: projects }] =
+  const [props, deals, owners, saleComps, leaseComps, links, { data: savedPolygons }, { data: projects }, sends, reqParties] =
     await Promise.all([
       fetchAll<MapProperty>((a, b) =>
         supabase
@@ -135,7 +159,7 @@ export default async function MapPage() {
       fetchAll<DealRow>((a, b) =>
         supabase
           .from("project_properties")
-          .select("property_id, status, project:projects(id, project_code, project_type, client_name, status)")
+          .select("property_id, status, notes, project:projects(id, project_code, project_type, client_name, status)")
           .range(a, b)
           .returns<DealRow[]>()
       ),
@@ -181,6 +205,25 @@ export default async function MapPage() {
         .is("archived_at", null)
         .order("project_code", { ascending: true })
         .returns<ProjectOption[]>(),
+      // Deal Flow view: offerings sent to buyers (internal only).
+      fetchAll<SendRow>((a, b) =>
+        supabase
+          .from("requirement_match_sends")
+          .select(
+            "display_code, requirement_id, property_id, sent_on, response, requirement:requirements!requirement_id(display_code), contact:contacts!contact_id(first_name, last_name)"
+          )
+          .not("property_id", "is", null)
+          .order("sent_on", { ascending: false })
+          .range(a, b)
+          .returns<SendRow[]>()
+      ),
+      fetchAll<ReqPartyRow>((a, b) =>
+        supabase
+          .from("requirement_parties")
+          .select("requirement_id, entity:entities(name), contact:contacts(first_name, last_name)")
+          .range(a, b)
+          .returns<ReqPartyRow[]>()
+      ),
     ]);
 
   const group = <T extends { property_id: string }>(rows: T[]) => {
@@ -197,6 +240,16 @@ export default async function MapPage() {
   const saleBy = group(saleComps.data);
   const leaseBy = group(leaseComps.data);
   const linksBy = group(links.data);
+  const sendsBy = group(sends.data);
+  // A requirement's buyer = its first linked entity, else its first person.
+  const buyerByReq = new Map<string, string>();
+  for (const r of reqParties.data) {
+    const ent = one(r.entity)?.name;
+    if (ent && !buyerByReq.has(`e:${r.requirement_id}`)) buyerByReq.set(`e:${r.requirement_id}`, ent);
+    const person = personName(one(r.contact));
+    if (person && !buyerByReq.has(`c:${r.requirement_id}`)) buyerByReq.set(`c:${r.requirement_id}`, person);
+  }
+  const buyerFor = (reqId: string) => buyerByReq.get(`e:${reqId}`) ?? buyerByReq.get(`c:${reqId}`) ?? null;
 
   // A space (suite) inherits its parent building's pin when it has none of
   // its own, and its deals also show on the parent so nothing hides behind a
@@ -215,6 +268,17 @@ export default async function MapPage() {
         project_status: r.project!.status,
         link_status: r.status,
       }));
+    const dfLink = (dealsBy.get(p.id) ?? []).find((r) => r.project?.project_code === DF_PROJECT_CODE);
+    const dfSends: DealFlowSend[] = (sendsBy.get(p.id) ?? []).map((s) => ({
+      code: s.display_code,
+      requirement: one(s.requirement)?.display_code ?? null,
+      buyer: buyerFor(s.requirement_id) ?? personName(one(s.contact)),
+      sent_on: s.sent_on,
+      response: s.response,
+    }));
+    const deal_flow: DealFlowInfo | null = dfLink
+      ? { category: dealFlowCategory(dfLink.notes, dfSends.length), note: dfLink.notes, sends: dfSends }
+      : null;
     const comps = [
       ...(saleBy.get(p.id) ?? []).map((c) => ({
         kind: "sale" as const,
@@ -245,13 +309,14 @@ export default async function MapPage() {
         .map((o) => ({ name: o.entity!.name, is_current: o.is_current })),
       comps,
       links: (linksBy.get(p.id) ?? []).map((l) => ({ label: l.label, url: l.url })),
+      deal_flow,
       layers: layersForProperty({ deals: d, market_status: p.market_status, hasSaleComp: comps.some((c) => c.kind === "sale"), hasLeaseComp: comps.some((c) => c.kind === "lease"), source_system: p.source_system }),
     };
   });
 
   const ownerLinkedPropertyIds = Array.from(new Set(owners.data.map((r) => r.property_id)));
   const loadError =
-    [props, deals, owners, saleComps, leaseComps, links].map((r) => r.error).find(Boolean) ?? null;
+    [props, deals, owners, saleComps, leaseComps, links, sends, reqParties].map((r) => r.error).find(Boolean) ?? null;
 
   return (
     <MapClient
@@ -260,6 +325,7 @@ export default async function MapPage() {
       savedPolygons={savedPolygons ?? []}
       projects={projects ?? []}
       ownerLinkedPropertyIds={ownerLinkedPropertyIds}
+      initialView={initialView}
     />
   );
 }
