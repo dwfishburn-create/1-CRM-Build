@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { createSaleComp } from "./actions";
+import { createSaleComp, linkSaleCompProperty } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +24,6 @@ type SaleCompRow = {
     | { display_code: string | null; address: string }
     | { display_code: string | null; address: string }[]
     | null;
-};
-
-type PropertyOption = {
-  id: string;
-  display_code: string | null;
-  address: string;
 };
 
 const CONFIDENCE_LEVELS = [
@@ -58,7 +52,7 @@ function linkedProperty(p: SaleCompRow["property"]): string {
 }
 
 export default async function SaleCompsPage() {
-  const [{ data: comps, error }, { data: propertyOptions }] =
+  const [{ data: comps, error }] =
     await Promise.all([
       supabase
         .from("sale_comps")
@@ -67,11 +61,6 @@ export default async function SaleCompsPage() {
         )
         .order("sale_date", { ascending: false, nullsFirst: false })
         .returns<SaleCompRow[]>(),
-      supabase
-        .from("properties")
-        .select("id, display_code, address")
-        .order("address", { ascending: true })
-        .returns<PropertyOption[]>(),
     ]);
 
   return (
@@ -92,18 +81,11 @@ export default async function SaleCompsPage() {
           required
           className="border border-gray-300 rounded px-3 py-2 col-span-2"
         />
-        <select
-          name="property_id"
-          defaultValue=""
+        <input
+          name="property_code"
+          placeholder="Link to a property: PROP-#### (optional — puts the comp on the map)"
           className="border border-gray-300 rounded px-3 py-2 col-span-2"
-        >
-          <option value="">Link to a property in the DB (optional)</option>
-          {propertyOptions?.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.display_code ?? "—"} · {p.address}
-            </option>
-          ))}
-        </select>
+        />
         <input
           name="sale_date"
           type="date"
@@ -221,7 +203,20 @@ export default async function SaleCompsPage() {
                   )}
                 </td>
                 <td className="py-2 pr-3 text-gray-500">
-                  {linkedProperty(c.property)}
+                  {c.property_id ? (
+                    linkedProperty(c.property)
+                  ) : (
+                    <form action={linkSaleCompProperty} className="flex gap-1">
+                      <input type="hidden" name="id" value={c.id} />
+                      <input
+                        name="property_code"
+                        placeholder="PROP-####"
+                        required
+                        className="border border-gray-300 rounded px-1 py-0.5 w-24 text-xs"
+                      />
+                      <button className="text-xs underline">Link</button>
+                    </form>
+                  )}
                 </td>
                 <td className="py-2 pr-3 whitespace-nowrap">
                   {c.sale_date ?? "—"}

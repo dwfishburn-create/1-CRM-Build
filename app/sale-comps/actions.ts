@@ -10,14 +10,41 @@ const CONFIDENCE_LEVELS = [
   "rumor",
 ];
 
+// 12/10/2026: the property picker was a <select> of every property, which
+// PostgREST capped at 1,000 rows (alphabetical), so most properties could not
+// be linked. A PROP-#### code box replaces it; unlinked comps can be linked
+// afterwards from the table.
+async function resolvePropertyCode(raw: string): Promise<string | null> {
+  const code = raw.trim().toUpperCase();
+  if (!code) return null;
+  const { data, error } = await supabase
+    .from("properties")
+    .select("id")
+    .eq("display_code", code)
+    .maybeSingle<{ id: string }>();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error(`No property with code ${code}.`);
+  return data.id;
+}
+
+export async function linkSaleCompProperty(formData: FormData) {
+  const id = String(formData.get("id") || "").trim();
+  if (!id) throw new Error("Missing sale comp id.");
+  const property_id = await resolvePropertyCode(String(formData.get("property_code") || ""));
+  if (!property_id) throw new Error("Enter a property code (PROP-####).");
+  const { error } = await supabase.from("sale_comps").update({ property_id }).eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/sale-comps");
+  revalidatePath("/map");
+}
+
 export async function createSaleComp(formData: FormData) {
   const property_address = String(
     formData.get("property_address") || ""
   ).trim();
   if (!property_address) throw new Error("Property address is required.");
 
-  const property_id_raw = String(formData.get("property_id") || "").trim();
-  const property_id = property_id_raw || null;
+  const property_id = await resolvePropertyCode(String(formData.get("property_code") || ""));
 
   const sale_date = String(formData.get("sale_date") || "").trim() || null;
   const sale_price_raw = String(formData.get("sale_price") || "").trim();
@@ -59,5 +86,6 @@ export async function createSaleComp(formData: FormData) {
   if (error) throw new Error(error.message);
 
   revalidatePath("/sale-comps");
+  revalidatePath("/map");
   revalidatePath("/");
 }

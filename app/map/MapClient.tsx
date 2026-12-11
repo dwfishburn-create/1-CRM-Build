@@ -8,6 +8,18 @@ import { withinPolygon } from "@/lib/geo";
 import { saveTerritory, deleteTerritory } from "./actions";
 import type { MapProperty, SavedPolygonRow, ProjectOption } from "./page";
 import { LAYERS, LAYER_BY_KEY, layerForDeal, isCurrentProject, type LayerKey } from "@/lib/mapLayers";
+import { DF_CATEGORIES, DF_CATEGORY_BY_KEY, type DealFlowCategory } from "@/lib/dealFlow";
+
+export type MapView = "all" | "dealflow";
+
+const SEND_RESPONSE_LABEL: Record<string, string> = {
+  no_response: "no response",
+  interested: "interested",
+  requested_info: "requested info",
+  toured: "toured",
+  offer: "offer",
+  passed: "passed",
+};
 
 // Mapbox Satellite Streets — the Property Survey Map Standard's default
 // basemap (big-box POI labels at street zoom). The public pk token lives in
@@ -120,12 +132,14 @@ export default function MapClient({
   savedPolygons,
   projects,
   ownerLinkedPropertyIds,
+  initialView = "all",
 }: {
   properties: MapProperty[];
   loadError: string | null;
   savedPolygons: SavedPolygonRow[];
   projects: ProjectOption[];
   ownerLinkedPropertyIds: string[];
+  initialView?: MapView;
 }) {
   const mapDivRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
@@ -150,7 +164,23 @@ export default function MapClient({
   const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
+  // Deal Flow view (12/10/2026): only DF-Deal Flow properties, colored by
+  // link-note type; every other layer and the territory panel stay out of it.
+  const [view, setView] = useState<MapView>(initialView);
+  const [dfFilter, setDfFilter] = useState<Record<DealFlowCategory, boolean>>(
+    () => Object.fromEntries(DF_CATEGORIES.map((c) => [c.key, true])) as Record<DealFlowCategory, boolean>
+  );
+  const [panelOpen, setPanelOpen] = useState(initialView !== "dealflow");
+  const dealFlowView = view === "dealflow";
+
+  function switchView(next: MapView) {
+    setView(next);
+    setPanelOpen(next !== "dealflow");
+    const url = new URL(window.location.href);
+    if (next === "dealflow") url.searchParams.set("view", "dealflow");
+    else url.searchParams.delete("view");
+    window.history.replaceState(null, "", url.toString());
+  }
 
   const ownerLinked = new Set(ownerLinkedPropertyIds);
 
@@ -297,24 +327,37 @@ export default function MapClient({
       for (const p of properties) {
         if (p.latitude == null || p.longitude == null) continue;
         const status = (p.research_status ?? "unresearched") as StatusKey;
-        if (!statusFilter[status]) continue;
+        const df = p.deal_flow ?? null;
+        let marker: CircleMarker;
+        if (dealFlowView) {
+          if (!df || !dfFilter[df.category]) continue;
+          marker = L.circleMarker([p.latitude, p.longitude], {
+            radius: 9,
+            color: "#ffffff",
+            weight: 2,
+            fillColor: DF_CATEGORY_BY_KEY[df.category].color,
+            fillOpacity: 0.95,
+          });
+        } else {
+          if (!statusFilter[status]) continue;
 
-        // Show the property if any of its layers is on; color by the
-        // highest-priority layer that's on.
-        const visible = (p.layers ?? ["other"]).filter((k) => layerFilter[k]);
-        if (!visible.length) continue;
-        const layer = LAYER_BY_KEY[visible[0]];
-        const fill =
-          layer.key === "other" || layer.key === "realnex" ? STATUS_COLOR[status] ?? layer.color : layer.color;
+          // Show the property if any of its layers is on; color by the
+          // highest-priority layer that's on.
+          const visible = (p.layers ?? ["other"]).filter((k) => layerFilter[k]);
+          if (!visible.length) continue;
+          const layer = LAYER_BY_KEY[visible[0]];
+          const fill =
+            layer.key === "other" || layer.key === "realnex" ? STATUS_COLOR[status] ?? layer.color : layer.color;
 
-        const marker = L.circleMarker([p.latitude, p.longitude], {
-          radius: layer.historical ? 6 : 7,
-          color: "#111827",
-          weight: 1,
-          dashArray: layer.historical ? "2 2" : undefined,
-          fillColor: fill,
-          fillOpacity: layer.historical ? 0.7 : 0.9,
-        });
+          marker = L.circleMarker([p.latitude, p.longitude], {
+            radius: layer.historical ? 6 : 7,
+            color: "#111827",
+            weight: 1,
+            dashArray: layer.historical ? "2 2" : undefined,
+            fillColor: fill,
+            fillOpacity: layer.historical ? 0.7 : 0.9,
+          });
+        }
 
         const dealLines = (p.deals ?? [])
           .map((d) => {
@@ -345,6 +388,26 @@ export default function MapClient({
               : ""
           )
           .join("");
+        const dfDef = df ? DF_CATEGORY_BY_KEY[df.category] : null;
+        const dfBlock =
+          df && dfDef
+            ? `<div style="margin:4px 0;padding:6px;border-radius:4px;background:${dfDef.color}1a;border-left:3px solid ${dfDef.color}">
+                <div style="font-weight:600;color:${dfDef.color}">Deal Flow · ${esc(dfDef.label)}</div>
+                ${df.note ? `<div>${esc(df.note)}</div>` : ""}
+                ${
+                  df.sends.length
+                    ? `<div style="margin-top:3px"><b>Sent to buyers</b>${df.sends
+                        .map(
+                          (s) =>
+                            `<div>${esc(s.buyer ?? "—")}${s.requirement ? ` (${esc(s.requirement)})` : ""} · ${esc(s.sent_on ?? "")} · ${esc(
+                              SEND_RESPONSE_LABEL[s.response ?? ""] ?? s.response ?? ""
+                            )}</div>`
+                        )
+                        .join("")}</div>`
+                    : ""
+                }
+              </div>`
+            : "";
         const priorityLine = p.priority ? `<div>Priority: ${esc(p.priority)}</div>` : "";
         const notesLine = p.notes
           ? `<div style="margin-top:4px;color:#4b5563">${esc(p.notes.slice(0, 160))}${p.notes.length > 160 ? "…" : ""}</div>`
@@ -373,6 +436,7 @@ export default function MapClient({
               p.land_acres ? ` · ${p.land_acres} ac` : ""
             }</div>
             ${p.price_line ? `<div style="font-weight:600;color:#b45309">${esc(p.price_line)}</div>` : ""}
+            ${dfBlock}
             <div>Research: ${esc(STATUS_LABEL[status] ?? status)} · Market: ${esc(p.market_status ?? "—")}</div>
             ${ownerLine}
             ${dealLines ? `<div style="margin-top:4px"><b>Deals</b>${dealLines}</div>` : ""}
@@ -393,7 +457,7 @@ export default function MapClient({
     return () => {
       cancelled = true;
     };
-  }, [mapReady, properties, statusFilter, layerFilter]);
+  }, [mapReady, properties, statusFilter, layerFilter, dealFlowView, dfFilter]);
 
   // ---- Matched properties are a pure derivation of the active ring ----
   const matched = activeRing ? withinPolygon(properties, activeRing) : null;
@@ -454,13 +518,58 @@ export default function MapClient({
             reachable by a toggle; current vs. historical by color). */}
         <div className="absolute top-3 left-14 z-[1000] bg-white/95 text-gray-900 rounded-lg shadow p-3 text-xs space-y-1 max-h-[calc(100%-24px)] overflow-y-auto w-64"
           style={{ color: "#111827", colorScheme: "light" }}>
+          <div className="flex rounded border border-gray-300 overflow-hidden mb-1">
+            {(
+              [
+                ["all", "All layers"],
+                ["dealflow", "Deal Flow"],
+              ] as [MapView, string][]
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => switchView(k)}
+                className={`flex-1 px-2 py-1 ${view === k ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-100"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex items-center justify-between">
-            <div className="font-semibold text-sm">Layers</div>
+            <div className="font-semibold text-sm">{dealFlowView ? "Deal Flow" : "Layers"}</div>
             <button onClick={() => setLegendOpen((o) => !o)} className="text-gray-400 hover:text-black">
               {legendOpen ? "Hide" : "Show"}
             </button>
           </div>
-          {legendOpen && (
+          {legendOpen && dealFlowView && (
+            <>
+              {DF_CATEGORIES.map((c) => {
+                const count = properties.filter((p) => p.latitude != null && p.deal_flow?.category === c.key).length;
+                return (
+                  <label key={c.key} className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={dfFilter[c.key]}
+                      onChange={(e) => setDfFilter((f) => ({ ...f, [c.key]: e.target.checked }))}
+                    />
+                    <span
+                      className="inline-block w-3 h-3 rounded-full border border-gray-800 shrink-0"
+                      style={{ backgroundColor: c.color }}
+                    />
+                    <span className="flex-1">{c.label}</span>
+                    <span className="text-gray-400">{count}</span>
+                  </label>
+                );
+              })}
+              <div className="text-gray-400 pt-1">
+                Properties linked to DF-Deal Flow, colored by their link note. Internal: popups show buyers and sends.
+                {(() => {
+                  const missing = properties.filter((p) => p.deal_flow && p.latitude == null).length;
+                  return missing ? ` ${missing} not geocoded yet.` : "";
+                })()}
+              </div>
+            </>
+          )}
+          {legendOpen && !dealFlowView && (
             <>
               {LAYERS.map((l) => {
                 const count = properties.filter(
