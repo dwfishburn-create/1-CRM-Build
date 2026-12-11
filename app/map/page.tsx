@@ -29,7 +29,7 @@ export type MapProperty = {
   layers?: LayerKey[];
   deals?: DealLink[];
   owners?: { name: string; is_current: boolean }[];
-  comps?: { kind: "sale" | "lease"; date: string | null; summary: string }[];
+  comps?: { kind: "sale" | "lease"; date: string | null; summary: string; parties: string | null }[];
   links?: { label: string; url: string | null }[];
   // Deal Flow view (12/10/2026): set only for properties linked to DF-Deal Flow.
   deal_flow?: DealFlowInfo | null;
@@ -92,8 +92,8 @@ type DealRow = {
   project: { id: string; project_code: string; project_type: string | null; client_name: string | null; status: string | null } | null;
 };
 type OwnerRow = { property_id: string; is_current: boolean; entity: { name: string } | null };
-type SaleCompRow = { property_id: string; sale_date: string | null; sale_price: number | null; price_per_sf: number | null; cap_rate: number | null };
-type LeaseCompRow = { property_id: string; lease_date: string | null; tenant: string | null; sf: number | null; final_rent: number | null; asking_rent: number | null };
+type SaleCompRow = { property_id: string; sale_date: string | null; sale_price: number | null; price_per_sf: number | null; cap_rate: number | null; buyer: string | null; seller: string | null };
+type LeaseCompRow = { property_id: string; lease_date: string | null; tenant: string | null; sf: number | null; final_rent: number | null; asking_rent: number | null; landlord: string | null };
 type SendRow = {
   display_code: string | null;
   requirement_id: string;
@@ -173,7 +173,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
       fetchAll<SaleCompRow>((a, b) =>
         supabase
           .from("sale_comps")
-          .select("property_id, sale_date, sale_price, price_per_sf, cap_rate")
+          .select("property_id, sale_date, sale_price, price_per_sf, cap_rate, buyer, seller")
           .not("property_id", "is", null)
           .range(a, b)
           .returns<SaleCompRow[]>()
@@ -181,7 +181,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
       fetchAll<LeaseCompRow>((a, b) =>
         supabase
           .from("lease_comps")
-          .select("property_id, lease_date, tenant, sf, final_rent, asking_rent")
+          .select("property_id, lease_date, tenant, sf, final_rent, asking_rent, landlord")
           .not("property_id", "is", null)
           .range(a, b)
           .returns<LeaseCompRow[]>()
@@ -286,6 +286,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
         summary: [money(c.sale_price), c.price_per_sf ? `$${c.price_per_sf}/SF` : null, c.cap_rate ? `${c.cap_rate}% cap` : null]
           .filter(Boolean)
           .join(" · ") || "Sale (price unknown)",
+        parties: [c.buyer ? `Buyer: ${c.buyer}` : null, c.seller ? `Seller: ${c.seller}` : null].filter(Boolean).join(" · ") || null,
       })),
       ...(leaseBy.get(p.id) ?? []).map((c) => ({
         kind: "lease" as const,
@@ -293,6 +294,7 @@ export default async function MapPage({ searchParams }: PageProps<"/map">) {
         summary: [c.tenant, c.sf ? `${c.sf.toLocaleString()} SF` : null, c.final_rent ?? c.asking_rent ? `$${c.final_rent ?? c.asking_rent}/SF` : null]
           .filter(Boolean)
           .join(" · ") || "Lease",
+        parties: c.landlord ? `Landlord: ${c.landlord}` : null,
       })),
     ];
     return {

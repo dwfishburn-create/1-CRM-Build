@@ -377,7 +377,12 @@ export default function MapClient({
         const compLinesFor = (kind: "sale" | "lease") =>
           (p.comps ?? [])
             .filter((c) => c.kind === kind)
-            .map((c) => `<div>${kind === "sale" ? "Sold" : "Leased"} ${esc(c.date ?? "")} · ${esc(c.summary)}</div>`)
+            .map(
+              (c) =>
+                `<div>${kind === "sale" ? "Sold" : "Leased"} ${esc(c.date ?? "")} · ${esc(c.summary)}${
+                  c.parties ? `<div style="padding-left:10px;color:#4b5563">${esc(c.parties)}</div>` : ""
+                }</div>`
+            )
             .join("");
         const saleCompLines = compLinesFor("sale");
         const leaseCompLines = compLinesFor("lease");
