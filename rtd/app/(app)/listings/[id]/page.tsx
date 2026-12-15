@@ -143,6 +143,9 @@ export default async function ListingPage({ params, searchParams }: {
         <div className="fact"><span className="k">Prospects</span>
           <span className="v mono">{l.prospects.length - passedCount}</span>
           <span className="s">{passedCount > 0 ? `${passedCount} passed` : "active"}</span></div>
+        <div className="fact"><span className="k">Listing agreement</span>
+          <span className="v">{l.la_expires_on ? `Expires ${day(l.la_expires_on)}` : "Expiration not on file"}</span>
+          <span className="s">{l.la_executed_on ? `Executed ${day(l.la_executed_on)}` : "Execution date not on file"}</span></div>
         <div className="fact"><span className="k">Last touch</span>
           <span className="v">{l.recent[0] ? when(l.recent[0].at) : "—"}</span>
           {l.recent[0] && <span className="s">{firstName(l.recent[0].who) || "Dan"} · #{l.recent[0].prospect_no}</span>}</div>
