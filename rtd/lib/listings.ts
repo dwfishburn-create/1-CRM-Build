@@ -55,7 +55,12 @@ export type ListingCard = {
   flyer_url: string | null;
 };
 
-export type ListingSummary = ListingCard & { prospects: number; active_prospects: number; last_touch_at: string | null };
+export type ListingSummary = ListingCard & {
+  prospects: number;
+  active_prospects: number;
+  last_touch_at: string | null;
+  team?: string[]; // migration 054; absent before it is applied
+};
 
 export type RecentTouch = Touch & { next_step: string | null; prospect_no: number | null; name: string | null };
 

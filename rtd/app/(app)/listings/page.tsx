@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { when } from "@/lib/rtd";
-import { askingLabel, listingKind, sizeLabel, titleOf, type ListingSummary } from "@/lib/listings";
+import { askingLabel, firstName, listingKind, sizeLabel, titleOf, type ListingSummary } from "@/lib/listings";
 
 // Shared listings (migration 053): the listings you co-list with Dan. Only
 // each listing's co-brokers see it — this page is not shared with the whole team.
@@ -12,11 +12,19 @@ export default async function ListingsPage() {
   if (error) return <p className="error">Couldn&apos;t load shared listings: {error.message}</p>;
   const rows = (data ?? []) as ListingSummary[];
 
+  // "Dan & Jami" — who each listing is shared between (054). When every listing
+  // has the same people, the page heading says so too.
+  const teamOf = (r: ListingSummary) => (r.team ?? []).map(firstName).filter(Boolean).join(" & ");
+  const teams = Array.from(new Set(rows.map(teamOf).filter(Boolean)));
+  const pageTeam = teams.length === 1 && rows.every((r) => teamOf(r) === teams[0]) ? teams[0] : null;
+
   return (
     <>
       <header className="resultshead">
         <div className="stack" style={{ gap: 4 }}>
-          <h1>Shared listings</h1>
+          <h1>
+            Shared listings{pageTeam && <> · <span style={{ whiteSpace: "nowrap" }}>{pageTeam}</span></>}
+          </h1>
           <p className="muted">
             Listings you co-list with Dan. Only the brokers on each listing see it. Prospects you add and calls you log go
             straight into Dan&apos;s CRM.
@@ -32,6 +40,7 @@ export default async function ListingsPage() {
             <thead>
               <tr>
                 <th>Listing</th>
+                <th>Shared with</th>
                 <th>Type</th>
                 <th>Size</th>
                 <th>Asking</th>
@@ -47,6 +56,7 @@ export default async function ListingsPage() {
                     {r.address && <div className="muted small">{r.project_code}</div>}
                     {r.status !== "active" && <span className="pill pill-plain">{r.status.replace("_", " ")}</span>}
                   </td>
+                  <td><b>{teamOf(r) || "—"}</b></td>
                   <td>{listingKind(r.project_type)}</td>
                   <td className="mono">{sizeLabel(r)}</td>
                   <td className="mono">{askingLabel(r)}</td>
