@@ -55,6 +55,7 @@ export type ListingCard = {
   flyer_url: string | null;
   la_executed_on?: string | null; // migration 056
   la_expires_on?: string | null; // migration 056
+  prospect_list_due_on?: string | null; // migration 057
 };
 
 export type ListingSummary = ListingCard & {
