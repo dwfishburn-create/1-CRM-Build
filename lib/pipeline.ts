@@ -97,3 +97,29 @@ export function numField(raw: FormDataEntryValue | null): number | null {
   const n = Number(s);
   return Number.isFinite(n) ? n : NaN;
 }
+
+// CBRE voucher status on a commission payment (migration 051, 12/14/2026).
+// Null = no voucher yet. In order; each installment is its own voucher.
+export const VOUCHER_STATUSES = [
+  { value: "submitted", label: "Submitted" },
+  { value: "finops_confirmed", label: "FinOps confirmed" },
+  { value: "deal_report_approved", label: "Deal report approved" },
+  { value: "invoiced", label: "Invoiced" },
+  { value: "paid", label: "Paid" },
+] as const;
+
+export function voucherLabel(v: string | null | undefined): string {
+  return VOUCHER_STATUSES.find((s) => s.value === v)?.label ?? "No voucher";
+}
+
+export function isVoucherStatus(v: string): boolean {
+  return VOUCHER_STATUSES.some((s) => s.value === v);
+}
+
+// Accepts YYYY-MM-DD (read as noon Central) or a full ISO timestamp.
+// Returns the value to store, or null when it isn't a usable date/time.
+export function voucherTimestamp(v: string): string | null {
+  const s = v.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s}T12:00:00-06:00`;
+  return Number.isNaN(Date.parse(s)) ? null : s;
+}

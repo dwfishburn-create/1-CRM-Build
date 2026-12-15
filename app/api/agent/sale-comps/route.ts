@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { resolveOptionalId } from "@/lib/resolveRecordId";
 
 const CONFIDENCE_LEVELS = [
   "confirmed",
@@ -10,15 +11,31 @@ const CONFIDENCE_LEVELS = [
 ];
 
 // GET /api/agent/sale-comps?limit=50 — list sale comps, most recent sale first.
+// Optional ?id= (one comp) or ?property_id= (uuid or PROP-#### code) —
+// added 12/14/2026 with PATCH, so a session can find a comp before editing it.
 export async function GET(request: NextRequest) {
-  const limitParam = request.nextUrl.searchParams.get("limit");
+  const params = request.nextUrl.searchParams;
+  const limitParam = params.get("limit");
   const limit = limitParam ? Math.min(Number(limitParam) || 50, 200) : 50;
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("sale_comps")
-    .select("*")
+    .select("*, property:properties!property_id(display_code, address)")
     .order("sale_date", { ascending: false, nullsFirst: false })
     .limit(limit);
+  const id = params.get("id");
+  if (id) query = query.eq("id", id);
+  const rawProperty = params.get("property_id");
+  if (rawProperty) {
+    try {
+      const pid = await resolveOptionalId("properties", rawProperty);
+      if (pid) query = query.eq("property_id", pid);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 404 });
+    }
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -51,7 +68,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const property_id = String(body.property_id || "").trim() || null;
+  let property_id: string | null;
+  try {
+    property_id = await resolveOptionalId("properties", body.property_id);
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+  }
   const sale_date = body.sale_date ? String(body.sale_date) : null;
   const sale_price_raw = String(body.sale_price ?? "").trim();
   const buyer = String(body.buyer || "").trim() || null;
@@ -94,4 +116,73 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ sale_comp: data }, { status: 201 });
+}
+
+// PATCH /api/agent/sale-comps — edit a sale comp (12/14/2026). Body: { id,
+// …any POST field }. Only the fields sent change; "" or null clears one
+// (property_address can't be cleared). property_id takes a uuid or PROP-####.
+// price_per_sf is generated — never sent.
+const TEXT_FIELDS = ["property_address", "buyer", "seller", "property_type", "source", "why_it_matters", "notes"] as const;
+const NUMBER_FIELDS = ["sale_price", "building_sf", "land_acres", "cap_rate"] as const;
+
+export async function PATCH(request: NextRequest) {
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+  const id = String(body.id || "").trim();
+  if (!id) return NextResponse.json({ error: "id is required." }, { status: 400 });
+
+  const patch: Record<string, unknown> = {};
+  for (const f of TEXT_FIELDS) {
+    if (f in body) patch[f] = String(body[f] ?? "").trim() || null;
+  }
+  if ("property_address" in patch && !patch.property_address) {
+    return NextResponse.json({ error: "property_address can't be blank." }, { status: 400 });
+  }
+  for (const f of NUMBER_FIELDS) {
+    if (f in body) {
+      const raw = String(body[f] ?? "").trim();
+      if (!raw) patch[f] = null;
+      else {
+        const n = Number(raw);
+        if (Number.isNaN(n)) return NextResponse.json({ error: `${f} must be a number.` }, { status: 400 });
+        patch[f] = n;
+      }
+    }
+  }
+  if ("sale_date" in body) {
+    const v = String(body.sale_date ?? "").trim();
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+      return NextResponse.json({ error: "sale_date must be YYYY-MM-DD." }, { status: 400 });
+    }
+    patch.sale_date = v || null;
+  }
+  if ("confidence_level" in body) {
+    const v = String(body.confidence_level ?? "").trim();
+    if (!CONFIDENCE_LEVELS.includes(v)) {
+      return NextResponse.json(
+        { error: `confidence_level must be one of: ${CONFIDENCE_LEVELS.join(", ")}.` },
+        { status: 400 }
+      );
+    }
+    patch.confidence_level = v;
+  }
+  if ("property_id" in body) {
+    try {
+      patch.property_id = await resolveOptionalId("properties", body.property_id);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    }
+  }
+  if (Object.keys(patch).length === 0) {
+    return NextResponse.json({ error: "Provide at least one field to change." }, { status: 400 });
+  }
+
+  const { data, error } = await supabase.from("sale_comps").update(patch).eq("id", id).select().maybeSingle();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ error: `Sale comp ${id} not found.` }, { status: 404 });
+  return NextResponse.json({ sale_comp: data });
 }

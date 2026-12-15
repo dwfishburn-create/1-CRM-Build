@@ -6,12 +6,14 @@ import {
   FEE_BASES,
   PARTICIPANT_ROLES,
   RESULTS,
+  VOUCHER_STATUSES,
   feeBasisLabel,
   missingFields,
   pct,
   resultLabel,
   roleLabel,
   usd,
+  voucherLabel,
 } from "@/lib/pipeline";
 import { isPipelineType } from "@/lib/projectTypes";
 import {
@@ -21,6 +23,7 @@ import {
   removeParticipantAction,
   removePaymentAction,
   savePipelineAction,
+  saveVoucherAction,
 } from "./pipeline-actions";
 
 // Pipeline on the deal page (Build #2, 10/10/2026).
@@ -75,7 +78,18 @@ type PaymentRow = {
   received_date: string | null;
   received_amount: number | null;
   notes: string | null;
+  voucher_status: string | null;
+  voucher_submitted_at: string | null;
+  finops_received_at: string | null;
+  deal_iq_id: string | null;
+  pursuit_id: string | null;
 };
+
+// Timestamp → YYYY-MM-DD in Central time, for the date inputs.
+function centralDate(ts: string | null): string {
+  if (!ts) return "";
+  return new Date(ts).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+}
 
 function one<T>(v: T | T[] | null | undefined): T | null {
   if (!v) return null;
@@ -119,7 +133,9 @@ async function load(projectId: string) {
         .returns<ParticipantRow[]>(),
       supabase
         .from("commission_payments")
-        .select("id, label, amount, earned_date, due_note, invoiced_date, received_date, received_amount, notes")
+        .select(
+          "id, label, amount, earned_date, due_note, invoiced_date, received_date, received_amount, notes, voucher_status, voucher_submitted_at, finops_received_at, deal_iq_id, pursuit_id"
+        )
         .eq("project_id", projectId)
         .order("created_at", { ascending: true })
         .returns<PaymentRow[]>(),
@@ -430,6 +446,7 @@ export default async function PipelineSection({
               <th className={cell}>Your share</th>
               <th className={cell}>Earned</th>
               <th className={cell}>Status</th>
+              <th className={cell}>Voucher</th>
               <th className={cell}></th>
             </tr>
           </thead>
@@ -463,6 +480,54 @@ export default async function PipelineSection({
                     ) : (
                       <span className="text-gray-500 dark:text-gray-400">Not yet earned</span>
                     )}
+                  </td>
+                  <td className={cell}>
+                    <details>
+                      <summary className="cursor-pointer">
+                        {voucherLabel(x.voucher_status)}
+                        {x.finops_received_at && x.voucher_status && x.voucher_status !== "paid" && (
+                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                            FinOps had it {centralDate(x.finops_received_at)}
+                          </div>
+                        )}
+                      </summary>
+                      <ActionForm action={saveVoucherAction} className="grid grid-cols-1 gap-2 mt-2 min-w-56">
+                        <input type="hidden" name="id" value={x.id} />
+                        <input type="hidden" name="project_id" value={p.id} />
+                        <label className="text-xs">
+                          Status
+                          <select name="voucher_status" defaultValue={x.voucher_status ?? ""} className={input}>
+                            <option value="">No voucher yet</option>
+                            {VOUCHER_STATUSES.map((v) => (
+                              <option key={v.value} value={v.value}>{v.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="text-xs">
+                          Submitted
+                          <input name="voucher_submitted_at" type="date" defaultValue={centralDate(x.voucher_submitted_at)} className={input} />
+                        </label>
+                        <label className="text-xs">
+                          FinOps received
+                          <input name="finops_received_at" type="date" defaultValue={centralDate(x.finops_received_at)} className={input} />
+                        </label>
+                        <label className="text-xs">
+                          Invoiced
+                          <input name="invoiced_date" type="date" defaultValue={x.invoiced_date ?? ""} className={input} />
+                        </label>
+                        <label className="text-xs">
+                          Deal IQ ID
+                          <input name="deal_iq_id" defaultValue={x.deal_iq_id ?? ""} className={input} />
+                        </label>
+                        <label className="text-xs">
+                          Pursuit ID
+                          <input name="pursuit_id" defaultValue={x.pursuit_id ?? ""} className={input} placeholder="SF-…" />
+                        </label>
+                        <div>
+                          <button type="submit" className={btnPlain}>Save voucher</button>
+                        </div>
+                      </ActionForm>
+                    </details>
                   </td>
                   <td className={cell}>
                     <form action={removePaymentAction}>

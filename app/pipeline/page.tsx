@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { todayCentral } from "@/lib/contactOptions";
-import { feeBasisLabel, missingFields, pct, usd } from "@/lib/pipeline";
+import { feeBasisLabel, missingFields, pct, usd, voucherLabel } from "@/lib/pipeline";
 import { isPipelineType } from "@/lib/projectTypes";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +37,8 @@ type Payment = {
   amount: number | null;
   earned_date: string | null;
   due_note: string | null;
+  voucher_status: string | null;
+  invoiced_date: string | null;
   project: { id: string; project_code: string; dan_share_pct: number | null } | { id: string; project_code: string; dan_share_pct: number | null }[] | null;
 };
 
@@ -67,7 +69,9 @@ export default async function PipelinePage() {
       .returns<Deal[]>(),
     supabase
       .from("commission_payments")
-      .select("id, label, amount, earned_date, due_note, project:projects!project_id(id, project_code, dan_share_pct)")
+      .select(
+        "id, label, amount, earned_date, due_note, voucher_status, invoiced_date, project:projects!project_id(id, project_code, dan_share_pct)"
+      )
       .is("received_date", null)
       .order("earned_date", { ascending: true, nullsFirst: false })
       .returns<Payment[]>(),
@@ -241,6 +245,7 @@ export default async function PipelinePage() {
                 <th className={`${th} text-right`}>Gross</th>
                 <th className={`${th} text-right`}>Your share</th>
                 <th className={th}>Status</th>
+                <th className={th}>Voucher</th>
               </tr>
             </thead>
             <tbody>
@@ -265,6 +270,16 @@ export default async function PipelinePage() {
                       <span className="text-gray-500 dark:text-gray-400">
                         {r.earned_date ? `Earned ${r.earned_date}` : r.due_note ?? "Not yet earned"}
                       </span>
+                    )}
+                  </td>
+                  <td className={td}>
+                    {r.voucher_status ? (
+                      <span>
+                        {voucherLabel(r.voucher_status)}
+                        {r.voucher_status === "invoiced" && r.invoiced_date && <> {r.invoiced_date}</>}
+                      </span>
+                    ) : (
+                      <span className="text-gray-500 dark:text-gray-400">—</span>
                     )}
                   </td>
                 </tr>
