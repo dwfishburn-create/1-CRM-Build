@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getMe } from "@/lib/supabase";
+import { db, getMe } from "@/lib/supabase";
 import { reviewCount } from "@/lib/rtd";
 import { NavLinks } from "./NavLinks";
 import { QuickSearch } from "./QuickSearch";
@@ -23,6 +23,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   const pending = me.is_admin ? await reviewCount() : 0;
+  // Shared listings (053): the nav link appears only when something is shared with you.
+  const { data: listings } = await (await db()).rpc("rtd_shared_listings");
+  const sharedListings = Array.isArray(listings) ? listings.length : 0;
 
   return (
     <div className="shell">
@@ -31,7 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="logo">RTD</span>
           <span className="brandname">Retail Tenant<br />Directory</span>
         </Link>
-        <NavLinks isAdmin={me.is_admin} reviewCount={pending} />
+        <NavLinks isAdmin={me.is_admin} reviewCount={pending} sharedListings={sharedListings} />
         <div className="navfoot">
           <span>Signed in as {me.display_name}</span>
           <form action="/auth/signout" method="post"><button>Sign out</button></form>

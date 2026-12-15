@@ -341,6 +341,14 @@ export async function PATCH(request: NextRequest) {
     updatePayload[field] = num;
   }
 
+  // RTD Shared Listings (migration 053, 12/15/2026): rtd_shared true shares the
+  // listing with its co-brokers in the RTD (stamps rtd_shared_at), false unshares.
+  if ("rtd_shared" in body) {
+    if (body.rtd_shared === true) updatePayload.rtd_shared_at = new Date().toISOString();
+    else if (body.rtd_shared === false) updatePayload.rtd_shared_at = null;
+    else return NextResponse.json({ error: "rtd_shared must be true or false." }, { status: 400 });
+  }
+
   const pipelineError = pipelineFields(body, updatePayload);
   if (pipelineError) {
     return NextResponse.json({ error: pipelineError }, { status: 400 });

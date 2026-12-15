@@ -1422,6 +1422,14 @@ server.registerTool(
           survey_opex_placeholder: z.number().optional(),
           survey_mg_addon: z.number().optional(),
           survey_budget_tolerance_pct: z.number().optional(),
+          rtd_shared: z
+            .boolean()
+            .optional()
+            .describe(
+              "RTD Shared Listings (053): true shares this listing (CL/CS/L/SL) in the RTD with its co-brokers " +
+                "(colleague/co_broker commission participants or client-side contacts who have RTD logins) and Dan; " +
+                "false unshares. Adding an RTD colleague as co-broker on a listing shares it automatically."
+            ),
         },
       },
       async (args) => toolResult(await agentApiPatch("projects", args))
@@ -3752,7 +3760,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.30.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.31.0" },
     verboseLogs: true,
   }
 );

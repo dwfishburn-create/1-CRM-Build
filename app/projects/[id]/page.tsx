@@ -15,6 +15,7 @@ import { setProjectClient } from "./deadline-actions";
 import DeadlinesSection from "./DeadlinesSection";
 import PipelineSection from "./PipelineSection";
 import ArchiveSection from "./ArchiveSection";
+import { setRtdSharedAction } from "./rtd-share-actions";
 import { LogActivityForm } from "@/app/_components/LogActivityForm";
 import {
   ActivityFeed,
@@ -49,6 +50,7 @@ type Project = {
   result: string | null;
   archived_at: string | null;
   archived_note: string | null;
+  rtd_shared_at: string | null;
 };
 
 type CandidateRow = {
@@ -162,7 +164,7 @@ export default async function ProjectDetailPage(
     supabase
       .from("projects")
       .select(
-        "id, project_code, project_type, client_name, status, start_date, target_close_date, notes, deal_price, commission_rate, deal_value, probability_pct, expected_value, strategic_weight_note, client_entity_id, result, archived_at, archived_note"
+        "id, project_code, project_type, client_name, status, start_date, target_close_date, notes, deal_price, commission_rate, deal_value, probability_pct, expected_value, strategic_weight_note, client_entity_id, result, archived_at, archived_note, rtd_shared_at"
       )
       .eq("id", id)
       .maybeSingle()
@@ -295,6 +297,24 @@ export default async function ProjectDetailPage(
         >
           Prospect Checklist ({prospectCount} buyer prospect{prospectCount === 1 ? "" : "s"}) →
         </Link>
+      )}
+
+      {isListing && (
+        <form action={setRtdSharedAction} className="inline-flex items-center gap-2 mb-6 ml-2 text-sm">
+          <input type="hidden" name="project_id" value={project.id} />
+          <input type="hidden" name="share" value={project.rtd_shared_at ? "0" : "1"} />
+          {project.rtd_shared_at ? (
+            <span
+              className="px-2 py-1 rounded bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200"
+              title="Its co-brokers see this listing and its prospects in the RTD (migration 053)."
+            >
+              Shared in the RTD with co-brokers
+            </span>
+          ) : (
+            <span className="text-gray-500">Not shared in the RTD</span>
+          )}
+          <button className="underline text-blue-600">{project.rtd_shared_at ? "Unshare" : "Share"}</button>
+        </form>
       )}
 
       {(surveyCount > 0 || isOccupierSearch) && (
