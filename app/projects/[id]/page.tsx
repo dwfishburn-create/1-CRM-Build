@@ -160,6 +160,7 @@ export default async function ProjectDetailPage(
     { data: allContacts },
     { data: allEntities },
     { data: referenceLinks },
+    { data: laDates },
   ] = await Promise.all([
     supabase
       .from("projects")
@@ -206,6 +207,14 @@ export default async function ProjectDetailPage(
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .returns<ReferenceLinkRow[]>(),
+    // Listing agreement executed / expires (migration 056) — shown under the header.
+    supabase
+      .from("project_deadlines")
+      .select("deadline_type, deadline_date")
+      .eq("project_id", id)
+      .in("deadline_type", ["la_executed", "la_expiration"])
+      .not("deadline_date", "is", null)
+      .returns<{ deadline_type: string; deadline_date: string }[]>(),
   ]);
 
   if (!project) notFound();
@@ -256,6 +265,9 @@ export default async function ProjectDetailPage(
     isBuyerProspect(pc.party_side, pc.role)
   ).length;
   const isListing = /^(CS|CL|L|SL)\b/.test(project.project_type ?? "");
+  const laExecuted = (laDates ?? []).filter((d) => d.deadline_type === "la_executed").map((d) => d.deadline_date).sort()[0];
+  const laExpires = (laDates ?? []).filter((d) => d.deadline_type === "la_expiration").map((d) => d.deadline_date).sort().at(-1);
+  const mdy = (d: string) => { const [y, m, dd] = d.split("-"); return `${Number(m)}/${Number(dd)}/${y.slice(2)}`; };
 
   // Property Survey (11/29/2026, migration 042): shown on occupier searches
   // (TR, BR, LRT — the Search SOP's Load/Adapt cells) and on any deal that
@@ -282,6 +294,14 @@ export default async function ProjectDetailPage(
           <> · target close {project.target_close_date}</>
         )}
       </p>
+      {isListing && (
+        <p className="text-sm mb-6 -mt-4">
+          <span className="text-gray-500">Listing agreement:</span>{" "}
+          executed {laExecuted ? <b>{mdy(laExecuted)}</b> : <span className="text-gray-400">not on file</span>}
+          {" · "}expires {laExpires ? <b>{mdy(laExpires)}</b> : <span className="text-gray-400">not on file</span>}
+          <span className="text-gray-400"> (from Deadlines below)</span>
+        </p>
+      )}
       <ArchiveSection project={project} archiveError={archiveError} />
 
       {project.notes && (

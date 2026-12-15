@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/supabase";
-import { when } from "@/lib/rtd";
+import { day, when } from "@/lib/rtd";
 import { askingLabel, firstName, listingKind, sizeLabel, titleOf, type ListingSummary } from "@/lib/listings";
 
 // Shared listings (migration 053): the listings you co-list with Dan. Only
@@ -44,6 +44,7 @@ export default async function ListingsPage() {
                 <th>Type</th>
                 <th>Size</th>
                 <th>Asking</th>
+                <th>Listing agreement</th>
                 <th>Prospects</th>
                 <th>Last touch</th>
               </tr>
@@ -60,6 +61,10 @@ export default async function ListingsPage() {
                   <td>{listingKind(r.project_type)}</td>
                   <td className="mono">{sizeLabel(r)}</td>
                   <td className="mono">{askingLabel(r)}</td>
+                  <td>
+                    {r.la_expires_on ? <>Expires {day(r.la_expires_on)}</> : <span className="muted">—</span>}
+                    {r.la_executed_on && <div className="muted small">Executed {day(r.la_executed_on)}</div>}
+                  </td>
                   <td className="mono">
                     {r.active_prospects}
                     {r.prospects !== r.active_prospects && <span className="muted"> / {r.prospects}</span>}

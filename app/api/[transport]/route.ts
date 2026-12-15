@@ -3406,11 +3406,13 @@ server.registerTool(
         title: "Create project deadline",
         description:
           "Add a contract deadline to a project. project_id and deadline_type are required. " +
-          "deadline_type is a CLOSED list (codes): la_expiration, la_tail_end, prospect_list_due, " +
+          "deadline_type is a CLOSED list (codes): la_executed, la_expiration, la_tail_end, prospect_list_due, " +
           "la_extension_due, pa_effective, deposit_due, dd_expiration, title_objection, " +
           "survey_objection, dd_status_report, financing_contingency, closing, outside_closing, " +
           "loi_expiration, security_deposit_due, first_rent_due, delivery, rent_commencement, " +
           "option_notice, other. " +
+          "la_executed = the date the ORIGINAL listing agreement was signed: no warnings, load it " +
+          "is_completed: true, never move it for an extension (extensions move la_expiration). " +
           "DERIVED DATES ARE AUTOMATIC — do not create them by hand: an la_expiration creates " +
           "la_tail_end (+120 days) and prospect_list_due (+15 business days); a pa_effective " +
           "creates deposit_due. For pa_effective, ASK DAN how many days the purchase agreement " +
@@ -3760,7 +3762,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.31.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.32.0" },
     verboseLogs: true,
   }
 );
