@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { supabase } from "@/lib/supabase";
 import type { FormResult } from "@/app/_components/ActionForm";
+import { runVoucherJobSafe } from "@/lib/vouchers";
 import { FEE_BASES, PARTICIPANT_ROLES, RESULTS, isVoucherStatus, numField, voucherTimestamp } from "@/lib/pipeline";
 
 // Pipeline actions on the deal page (Build #2, 10/10/2026). Every action
@@ -248,6 +249,7 @@ export async function saveVoucherAction(_prev: FormResult, fd: FormData): Promis
   if (voucher_status === "invoiced" && !invoiced) return fail("Add the invoice date for an invoiced voucher.");
   const { error } = await supabase.from("commission_payments").update(patch).eq("id", id);
   if (error) return fail(error.message);
+  const jobError = await runVoucherJobSafe({ paymentId: id });
   if (project_id) refresh(project_id);
-  return ok();
+  return ok(jobError ? `Saved, but the voucher tasks didn't update: ${jobError}` : undefined);
 }

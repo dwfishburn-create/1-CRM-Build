@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { runDeadlineWarnings } from "@/lib/deadlines";
+import { runVoucherJobSafe } from "@/lib/vouchers";
 import { contactHref, entityHref, propertyHref } from "@/lib/records";
 import {
   addDays,
@@ -147,6 +148,9 @@ export default async function DashboardPage() {
   } catch (e) {
     warningError = (e as Error).message;
   }
+  // Same safety net for the CBRE voucher job (12/14/2026, lib/vouchers.ts).
+  const voucherError = await runVoucherJobSafe();
+  if (voucherError) warningError = warningError ? `${warningError}; vouchers: ${voucherError}` : `Voucher job: ${voucherError}`;
 
   const { data: tasksData, error } = await supabase
     .from("tasks")

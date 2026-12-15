@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { isVoucherStatus, voucherTimestamp } from "@/lib/pipeline";
+import { runVoucherJobSafe } from "@/lib/vouchers";
 
 // Commission payments (migration 025, 10/10/2026) — one row per expected
 // payment on a deal. amount is GROSS; Dan's share of it is amount × the
@@ -123,6 +124,7 @@ export async function POST(request: NextRequest) {
 
   const { data, error } = await supabase.from("commission_payments").insert(row).select(SELECT).single();
   if (error) return bad(error.message, 500);
+  await runVoucherJobSafe({ paymentId: (data as { id: string }).id });
   return NextResponse.json({ commission_payment: withShare(data as Row) }, { status: 201 });
 }
 
@@ -145,7 +147,10 @@ export async function PATCH(request: NextRequest) {
 
   const { data, error } = await supabase.from("commission_payments").update(patch).eq("id", id).select(SELECT).single();
   if (error) return bad(error.message, 500);
-  return NextResponse.json({ commission_payment: withShare(data as Row) });
+  // Keep the voucher tasks in step (lib/vouchers.ts): a status change closes
+  // the old task and raises the next one now, not at tomorrow's cron.
+  const voucher_job_error = await runVoucherJobSafe({ paymentId: id });
+  return NextResponse.json({ commission_payment: withShare(data as Row), ...(voucher_job_error ? { voucher_job_error } : {}) });
 }
 
 export async function DELETE(request: NextRequest) {

@@ -1,5 +1,12 @@
 {
   "crons": [
-    { "path": "/api/cron/deadline-warnings", "schedule": "0 10 * * *" }
+    {
+      "path": "/api/cron/deadline-warnings",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/cron/voucher-job",
+      "schedule": "20 11 * * *"
+    }
   ]
 }

@@ -2264,6 +2264,24 @@ server.registerTool(
       async ({ id }) => toolResult(await agentApiDelete("commission-payments", { id }))
     );
 
+    server.registerTool(
+      "run_voucher_job",
+      {
+        title: "Run CBRE voucher job",
+        description:
+          "Run the CBRE voucher job now (it also runs daily at ~5:20 a.m. Central and on Dashboard load). " +
+          "Per commission payment it keeps one open task per step: \"Prep CBRE voucher\" (no voucher yet, earned " +
+          "within 7 days or closing within 7 days), \"Approve CBRE deal report\" (voucher_status finops_confirmed), " +
+          "\"Invoice check (48 business hrs)\" and \"Escalate voucher (5 business days)\" (counted from " +
+          "finops_received_at, Mon–Fri, CBRE holidays skipped, until invoiced_date is set). Tasks close themselves " +
+          "when the voucher moves past them. update_commission_payment already re-runs it for that payment; call " +
+          "this for the whole book or with dry_run: true to preview. Tasks carry category voucher_prep / " +
+          "voucher_deal_report / voucher_followup and source_system voucher_job.",
+        inputSchema: { payment_id: z.string().optional(), dry_run: z.boolean().optional() },
+      },
+      async (args) => toolResult(await agentApiPost("voucher-job", args))
+    );
+
     // --- reference_links ---
     server.registerTool(
       "list_reference_links",
@@ -3722,7 +3740,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.28.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.29.0" },
     verboseLogs: true,
   }
 );
