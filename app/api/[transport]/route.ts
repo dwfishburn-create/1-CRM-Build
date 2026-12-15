@@ -2367,12 +2367,18 @@ server.registerTool(
         title: "List sale comps",
         description:
           "List sale comps, most recent sale first. id for one comp; property_id (uuid or " +
-          "PROP-####) for comps on one property. Returns price_per_sf (generated) and the linked " +
-          "property's display code.",
-        inputSchema: { ...limitArg, id: z.string().optional(), property_id: z.string().optional() },
+          "PROP-####) for comps on one property; entity_id (uuid or ENT-####) for comps where that company was " +
+          "the buyer or seller. Returns price_per_sf (generated), the linked property's display code and the " +
+          "linked buyer/seller entities.",
+        inputSchema: {
+          ...limitArg,
+          id: z.string().optional(),
+          property_id: z.string().optional(),
+          entity_id: z.string().optional(),
+        },
       },
-      async ({ limit, id, property_id }) =>
-        toolResult(await agentApiGet("sale-comps", { limit: limit?.toString(), id, property_id }))
+      async ({ limit, id, property_id, entity_id }) =>
+        toolResult(await agentApiGet("sale-comps", { limit: limit?.toString(), id, property_id, entity_id }))
     );
     server.registerTool(
       "create_sale_comp",
@@ -2383,8 +2389,10 @@ server.registerTool(
           "with property_id (uuid or PROP-####) so it reaches the map. sale_date YYYY-MM-DD. " +
           "confidence_level: confirmed / broker_reported (default) / market_estimate / rumor. " +
           "cap_rate as a percent number (6.5). Never send price_per_sf (generated). buyer/seller " +
-          "are free text — also link the parties in the CRM (buyer = current owner, seller = former " +
-          "owner, via link_property_owner) so popups click through. For Deal Flow, link the " +
+          "are what the source said — also set buyer_entity_id / seller_entity_id (uuid or ENT-####; " +
+          "find_entity first, create_entity only if it's genuinely new) so the map popup links to the company and " +
+          "the entity page lists the comp, and link the parties to the property (buyer = current owner, seller = " +
+          "former owner, via link_property_owner). For Deal Flow, link the " +
           "property to DF-Deal Flow with a note starting \"Sale comp: …\".",
         inputSchema: {
           property_address: z.string().min(1),
@@ -2393,6 +2401,8 @@ server.registerTool(
           sale_price: z.number().optional(),
           buyer: z.string().optional(),
           seller: z.string().optional(),
+          buyer_entity_id: z.string().optional(),
+          seller_entity_id: z.string().optional(),
           building_sf: z.number().optional(),
           land_acres: z.number().optional(),
           cap_rate: z.number().optional(),
@@ -2421,6 +2431,8 @@ server.registerTool(
           sale_price: z.union([z.number(), z.literal("")]).optional(),
           buyer: z.string().optional(),
           seller: z.string().optional(),
+          buyer_entity_id: z.string().optional(),
+          seller_entity_id: z.string().optional(),
           building_sf: z.union([z.number(), z.literal("")]).optional(),
           land_acres: z.union([z.number(), z.literal("")]).optional(),
           cap_rate: z.union([z.number(), z.literal("")]).optional(),
@@ -3740,7 +3752,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.29.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.30.0" },
     verboseLogs: true,
   }
 );

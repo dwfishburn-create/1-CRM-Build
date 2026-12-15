@@ -11,7 +11,8 @@ const CONFIDENCE_LEVELS = [
 ];
 
 // GET /api/agent/sale-comps?limit=50 — list sale comps, most recent sale first.
-// Optional ?id= (one comp) or ?property_id= (uuid or PROP-#### code) —
+// Optional ?id= (one comp), ?property_id= (uuid or PROP-#### code) or
+// ?entity_id= (uuid or ENT-####: comps where it's the buyer or seller) —
 // added 12/14/2026 with PATCH, so a session can find a comp before editing it.
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -20,7 +21,10 @@ export async function GET(request: NextRequest) {
 
   let query = supabase
     .from("sale_comps")
-    .select("*, property:properties!property_id(display_code, address)")
+    .select(
+      "*, property:properties!property_id(display_code, address), " +
+        "buyer_entity:entities!buyer_entity_id(id, display_code, name), seller_entity:entities!seller_entity_id(id, display_code, name)"
+    )
     .order("sale_date", { ascending: false, nullsFirst: false })
     .limit(limit);
   const id = params.get("id");
@@ -30,6 +34,16 @@ export async function GET(request: NextRequest) {
     try {
       const pid = await resolveOptionalId("properties", rawProperty);
       if (pid) query = query.eq("property_id", pid);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 404 });
+    }
+  }
+
+  const rawEntity = params.get("entity_id");
+  if (rawEntity) {
+    try {
+      const eid = await resolveOptionalId("entities", rawEntity);
+      if (eid) query = query.or(`buyer_entity_id.eq.${eid},seller_entity_id.eq.${eid}`);
     } catch (e) {
       return NextResponse.json({ error: (e as Error).message }, { status: 404 });
     }
@@ -69,8 +83,12 @@ export async function POST(request: NextRequest) {
   }
 
   let property_id: string | null;
+  let buyer_entity_id: string | null;
+  let seller_entity_id: string | null;
   try {
     property_id = await resolveOptionalId("properties", body.property_id);
+    buyer_entity_id = await resolveOptionalId("entities", body.buyer_entity_id);
+    seller_entity_id = await resolveOptionalId("entities", body.seller_entity_id);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
@@ -99,6 +117,8 @@ export async function POST(request: NextRequest) {
       sale_price: sale_price_raw ? Number(sale_price_raw) : null,
       buyer,
       seller,
+      buyer_entity_id,
+      seller_entity_id,
       building_sf: building_sf_raw ? Number(building_sf_raw) : null,
       land_acres: land_acres_raw ? Number(land_acres_raw) : null,
       cap_rate: cap_rate_raw ? Number(cap_rate_raw) : null,
@@ -170,12 +190,13 @@ export async function PATCH(request: NextRequest) {
     }
     patch.confidence_level = v;
   }
-  if ("property_id" in body) {
-    try {
-      patch.property_id = await resolveOptionalId("properties", body.property_id);
-    } catch (e) {
-      return NextResponse.json({ error: (e as Error).message }, { status: 400 });
-    }
+  try {
+    if ("property_id" in body) patch.property_id = await resolveOptionalId("properties", body.property_id);
+    // Comp parties as CRM records (migration 052): uuid or ENT-#### code; "" unlinks.
+    if ("buyer_entity_id" in body) patch.buyer_entity_id = await resolveOptionalId("entities", body.buyer_entity_id);
+    if ("seller_entity_id" in body) patch.seller_entity_id = await resolveOptionalId("entities", body.seller_entity_id);
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: "Provide at least one field to change." }, { status: 400 });
