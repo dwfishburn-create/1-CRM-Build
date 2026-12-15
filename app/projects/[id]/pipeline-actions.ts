@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { supabase } from "@/lib/supabase";
 import type { FormResult } from "@/app/_components/ActionForm";
-import { FEE_BASES, PARTICIPANT_ROLES, RESULTS, numField } from "@/lib/pipeline";
+import { FEE_BASES, PARTICIPANT_ROLES, RESULTS, isVoucherStatus, numField, voucherTimestamp } from "@/lib/pipeline";
 
 // Pipeline actions on the deal page (Build #2, 10/10/2026). Every action
 // returns a FormResult so a rejected save shows in place and keeps what was
@@ -217,4 +217,37 @@ export async function removePaymentAction(fd: FormData): Promise<void> {
   if (!id) return;
   await supabase.from("commission_payments").delete().eq("id", id);
   if (projectId) refresh(projectId);
+}
+
+// CBRE voucher on a commission payment (migration 051, 12/14/2026). Saves the
+// whole voucher block at once: a blank field clears it.
+export async function saveVoucherAction(_prev: FormResult, fd: FormData): Promise<FormResult> {
+  const id = str(fd, "id");
+  const project_id = str(fd, "project_id");
+  if (!id) return fail("Missing payment.");
+  const voucher_status = str(fd, "voucher_status");
+  if (voucher_status && !isVoucherStatus(voucher_status)) return fail("Pick a voucher status.");
+  const patch: Record<string, unknown> = {
+    voucher_status: voucher_status || null,
+    deal_iq_id: str(fd, "deal_iq_id") || null,
+    pursuit_id: str(fd, "pursuit_id") || null,
+    updated_at: new Date().toISOString(),
+  };
+  for (const f of ["voucher_submitted_at", "finops_received_at"] as const) {
+    const v = str(fd, f);
+    if (!v) patch[f] = null;
+    else {
+      const ts = voucherTimestamp(v);
+      if (!ts) return fail("Dates must be valid dates.");
+      patch[f] = ts;
+    }
+  }
+  const invoiced = str(fd, "invoiced_date");
+  if (invoiced && !isDate(invoiced)) return fail("Invoice date must be a date.");
+  patch.invoiced_date = invoiced || null;
+  if (voucher_status === "invoiced" && !invoiced) return fail("Add the invoice date for an invoiced voucher.");
+  const { error } = await supabase.from("commission_payments").update(patch).eq("id", id);
+  if (error) return fail(error.message);
+  if (project_id) refresh(project_id);
+  return ok();
 }

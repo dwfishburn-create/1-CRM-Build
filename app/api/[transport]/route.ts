@@ -32,9 +32,10 @@ import { getSopChecklist } from "@/lib/sopMatrix";
 // Scope (v1): the eight resources actually used for "get a new listing/deal
 // into the CRM" (entities, contacts, properties, projects, and the four
 // link/log tables) — the workflow this was built to remove the token-paste
-// step from. tasks/sale-comps/lease-comps are not yet wrapped; add them
-// here the same way, if/when a session needs to write to them without a
-// pasted token.
+// step from. tasks/sale-comps/lease-comps were not wrapped at first; tasks
+// and sale-comps have since been (sale comps 12/14/2026, connector 1.28.0,
+// with the commission-payment voucher fields and update/delete reference
+// links). lease-comps is still unwrapped.
 //
 // contact_entities added 8/31/2026 (migration 009) — a contact<->entity
 // many-to-many link, for when one person is a principal of more than one
@@ -2166,15 +2167,22 @@ server.registerTool(
           "received dates, and dan_share_amount (amount × the deal's dan_share_pct). project_id " +
           "for one deal; unpaid: true for everything not yet received. A payment is OWED when " +
           "earned_date has passed and received_date is empty — those age in the Dashboard's " +
-          "Waiting On. Owed money is a receivable, never probability-weighted.",
-        inputSchema: { ...limitArg, project_id: z.string().optional(), unpaid: z.boolean().optional() },
+          "Waiting On. Owed money is a receivable, never probability-weighted. open_vouchers: " +
+          "true lists payments with a CBRE voucher in progress (voucher_status set, not paid).",
+        inputSchema: {
+          ...limitArg,
+          project_id: z.string().optional(),
+          unpaid: z.boolean().optional(),
+          open_vouchers: z.boolean().optional(),
+        },
       },
-      async ({ limit, project_id, unpaid }) =>
+      async ({ limit, project_id, unpaid, open_vouchers }) =>
         toolResult(
           await agentApiGet("commission-payments", {
             limit: limit?.toString(),
             project_id,
             unpaid: unpaid ? "true" : undefined,
+            open_vouchers: open_vouchers ? "true" : undefined,
           })
         )
     );
@@ -2188,7 +2196,13 @@ server.registerTool(
           "a lease's first payment, closing for a sale — or due_note for one not yet earned (e.g. " +
           "\"Lease Year 6\"); set earned_date later with update_commission_payment. Leases " +
           "typically pay in two installments, sales once at closing, but take the split from the " +
-          "commission agreement or Dan.",
+          "commission agreement or Dan. " +
+          "CBRE voucher fields (migration 051): voucher_status submitted → finops_confirmed → " +
+          "deal_report_approved → invoiced → paid (\"\" clears; null = no voucher yet); " +
+          "voucher_submitted_at and finops_received_at take YYYY-MM-DD or an ISO timestamp — " +
+          "finops_received_at starts the 48-business-hour invoice clock; deal_iq_id; pursuit_id. " +
+          "Each installment is its own payment and its own voucher. Follow the CBRE Voucher & " +
+          "Invoice SOP.",
         inputSchema: {
           project_id: z.string().min(1),
           label: z.string().min(1),
@@ -2197,6 +2211,11 @@ server.registerTool(
           due_note: z.string().optional(),
           invoiced_date: z.string().optional(),
           notes: z.string().optional(),
+          voucher_status: z.enum(["submitted", "finops_confirmed", "deal_report_approved", "invoiced", "paid", ""]).optional(),
+          voucher_submitted_at: z.string().optional(),
+          finops_received_at: z.string().optional(),
+          deal_iq_id: z.string().optional(),
+          pursuit_id: z.string().optional(),
         },
       },
       async (args) => toolResult(await agentApiPost("commission-payments", args))
@@ -2209,7 +2228,13 @@ server.registerTool(
           "Change a commission payment by id. To record a payment arriving, set received_date " +
           "(YYYY-MM-DD) and, if it differs from amount, received_amount — that drops it off the " +
           "Dashboard. Also: label, amount, earned_date, due_note, invoiced_date, notes. Pass an " +
-          "empty string to clear a field.",
+          "empty string to clear a field. " +
+          "CBRE voucher fields (migration 051): voucher_status submitted → finops_confirmed → " +
+          "deal_report_approved → invoiced → paid (\"\" clears; null = no voucher yet); " +
+          "voucher_submitted_at and finops_received_at take YYYY-MM-DD or an ISO timestamp — " +
+          "finops_received_at starts the 48-business-hour invoice clock; deal_iq_id; pursuit_id. " +
+          "Each installment is its own payment and its own voucher. Follow the CBRE Voucher & " +
+          "Invoice SOP.",
         inputSchema: {
           id: z.string().min(1),
           label: z.string().optional(),
@@ -2220,6 +2245,11 @@ server.registerTool(
           received_date: z.string().optional(),
           received_amount: z.number().optional(),
           notes: z.string().optional(),
+          voucher_status: z.enum(["submitted", "finops_confirmed", "deal_report_approved", "invoiced", "paid", ""]).optional(),
+          voucher_submitted_at: z.string().optional(),
+          finops_received_at: z.string().optional(),
+          deal_iq_id: z.string().optional(),
+          pursuit_id: z.string().optional(),
         },
       },
       async (args) => toolResult(await agentApiPatch("commission-payments", args))
@@ -2277,6 +2307,113 @@ server.registerTool(
         },
       },
       async (args) => toolResult(await agentApiPost("reference-links", args))
+    );
+    server.registerTool(
+      "update_reference_link",
+      {
+        title: "Update reference link",
+        description:
+          "Edit a reference link by id (from list_reference_links) — e.g. repoint a Dropbox path " +
+          "after a folder rename instead of leaving a stale link. Only the fields sent change; an " +
+          "empty string clears one (label can't be cleared). property_id / project_id / entity_id " +
+          "take a uuid or display code; the link must keep a property or a project.",
+        inputSchema: {
+          id: z.string().min(1),
+          label: z.string().optional(),
+          url: z.string().optional(),
+          link_type: z.string().optional(),
+          notes: z.string().optional(),
+          property_id: z.string().optional(),
+          project_id: z.string().optional(),
+          entity_id: z.string().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPatch("reference-links", args))
+    );
+    server.registerTool(
+      "delete_reference_link",
+      {
+        title: "Delete reference link",
+        description:
+          "Delete a reference link by id (entered in error, or superseded and not worth keeping " +
+          "as history). Prefer update_reference_link to fix a moved path.",
+        inputSchema: { id: z.string().min(1) },
+      },
+      async ({ id }) => toolResult(await agentApiDelete("reference-links", { id }))
+    );
+
+    // --- sale_comps (12/14/2026) ---
+    server.registerTool(
+      "list_sale_comps",
+      {
+        title: "List sale comps",
+        description:
+          "List sale comps, most recent sale first. id for one comp; property_id (uuid or " +
+          "PROP-####) for comps on one property. Returns price_per_sf (generated) and the linked " +
+          "property's display code.",
+        inputSchema: { ...limitArg, id: z.string().optional(), property_id: z.string().optional() },
+      },
+      async ({ limit, id, property_id }) =>
+        toolResult(await agentApiGet("sale-comps", { limit: limit?.toString(), id, property_id }))
+    );
+    server.registerTool(
+      "create_sale_comp",
+      {
+        title: "Create sale comp",
+        description:
+          "Add a sale comp (what /sale-comps does by hand). property_address is required; link it " +
+          "with property_id (uuid or PROP-####) so it reaches the map. sale_date YYYY-MM-DD. " +
+          "confidence_level: confirmed / broker_reported (default) / market_estimate / rumor. " +
+          "cap_rate as a percent number (6.5). Never send price_per_sf (generated). buyer/seller " +
+          "are free text — also link the parties in the CRM (buyer = current owner, seller = former " +
+          "owner, via link_property_owner) so popups click through. For Deal Flow, link the " +
+          "property to DF-Deal Flow with a note starting \"Sale comp: …\".",
+        inputSchema: {
+          property_address: z.string().min(1),
+          property_id: z.string().optional(),
+          sale_date: z.string().optional(),
+          sale_price: z.number().optional(),
+          buyer: z.string().optional(),
+          seller: z.string().optional(),
+          building_sf: z.number().optional(),
+          land_acres: z.number().optional(),
+          cap_rate: z.number().optional(),
+          property_type: z.string().optional(),
+          confidence_level: z.enum(["confirmed", "broker_reported", "market_estimate", "rumor"]).optional(),
+          source: z.string().optional(),
+          why_it_matters: z.string().optional(),
+          notes: z.string().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPost("sale-comps", args))
+    );
+    server.registerTool(
+      "update_sale_comp",
+      {
+        title: "Update sale comp",
+        description:
+          "Edit a sale comp by id (from list_sale_comps). Only the fields sent change; an empty " +
+          "string clears a field (property_address can't be cleared). Same fields and rules as " +
+          "create_sale_comp.",
+        inputSchema: {
+          id: z.string().min(1),
+          property_address: z.string().optional(),
+          property_id: z.string().optional(),
+          sale_date: z.string().optional(),
+          sale_price: z.union([z.number(), z.literal("")]).optional(),
+          buyer: z.string().optional(),
+          seller: z.string().optional(),
+          building_sf: z.union([z.number(), z.literal("")]).optional(),
+          land_acres: z.union([z.number(), z.literal("")]).optional(),
+          cap_rate: z.union([z.number(), z.literal("")]).optional(),
+          property_type: z.string().optional(),
+          confidence_level: z.enum(["confirmed", "broker_reported", "market_estimate", "rumor"]).optional(),
+          source: z.string().optional(),
+          why_it_matters: z.string().optional(),
+          notes: z.string().optional(),
+        },
+      },
+      async (args) => toolResult(await agentApiPatch("sale-comps", args))
     );
 
     server.registerTool(
@@ -3585,7 +3722,7 @@ server.registerTool(
     // unchanged. BUMP THIS any time a tool is added, removed, or has its
     // input schema changed — treat it as a real cache-busting key, not a
     // cosmetic version number.
-    serverInfo: { name: "dan-fishburn-crm", version: "1.27.0" },
+    serverInfo: { name: "dan-fishburn-crm", version: "1.28.0" },
     verboseLogs: true,
   }
 );

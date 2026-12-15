@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { resolveOptionalId } from "@/lib/resolveRecordId";
 
 // GET /api/agent/reference-links?limit=50 — list reference links (standing
 // deal-terms answers, shareable marketing-package/due-diligence links),
@@ -77,4 +78,64 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ reference_link: data }, { status: 201 });
+}
+
+// PATCH /api/agent/reference-links — edit a reference link (12/14/2026; the
+// Deal Flow folder rename left old-path links with no way to fix them).
+// Body: { id, label?, url?, link_type?, notes?, property_id?, project_id?,
+// entity_id? }. Only the fields sent change; "" or null clears one (label
+// can't be cleared). property/project/entity take a uuid or display code.
+// The row must still point at a property or a project afterward.
+export async function PATCH(request: NextRequest) {
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+  const id = String(body.id || "").trim();
+  if (!id) return NextResponse.json({ error: "id is required." }, { status: 400 });
+
+  const patch: Record<string, unknown> = {};
+  for (const f of ["label", "url", "link_type", "notes"] as const) {
+    if (f in body) patch[f] = String(body[f] ?? "").trim() || null;
+  }
+  if ("label" in patch && !patch.label) {
+    return NextResponse.json({ error: "label can't be blank." }, { status: 400 });
+  }
+  const links = [
+    ["property_id", "properties"],
+    ["project_id", "projects"],
+    ["entity_id", "entities"],
+  ] as const;
+  try {
+    for (const [f, table] of links) {
+      if (f in body) patch[f] = await resolveOptionalId(table, body[f]);
+    }
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+  }
+  if (Object.keys(patch).length === 0) {
+    return NextResponse.json({ error: "Provide at least one field to change." }, { status: 400 });
+  }
+
+  const { data, error } = await supabase.from("reference_links").update(patch).eq("id", id).select().maybeSingle();
+  if (error) {
+    const msg = error.message.includes("reference_links_property_or_project")
+      ? "A reference link must keep a property_id or a project_id."
+      : error.message;
+    return NextResponse.json({ error: msg }, { status: error.message.includes("property_or_project") ? 400 : 500 });
+  }
+  if (!data) return NextResponse.json({ error: `Reference link ${id} not found.` }, { status: 404 });
+  return NextResponse.json({ reference_link: data });
+}
+
+// DELETE /api/agent/reference-links?id=… — remove a reference link (12/14/2026).
+export async function DELETE(request: NextRequest) {
+  const id = request.nextUrl.searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "id is required." }, { status: 400 });
+  const { data, error } = await supabase.from("reference_links").delete().eq("id", id).select("id, label").maybeSingle();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ error: `Reference link ${id} not found.` }, { status: 404 });
+  return NextResponse.json({ deleted: data });
 }
