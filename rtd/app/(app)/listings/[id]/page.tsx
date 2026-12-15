@@ -143,12 +143,22 @@ export default async function ListingPage({ params, searchParams }: {
         <div className="fact"><span className="k">Prospects</span>
           <span className="v mono">{l.prospects.length - passedCount}</span>
           <span className="s">{passedCount > 0 ? `${passedCount} passed` : "active"}</span></div>
-        <div className="fact"><span className="k">Listing agreement</span>
-          <span className="v">{l.la_expires_on ? `Expires ${day(l.la_expires_on)}` : "Expiration not on file"}</span>
-          <span className="s">{l.la_executed_on ? `Executed ${day(l.la_executed_on)}` : "Execution date not on file"}</span></div>
         <div className="fact"><span className="k">Last touch</span>
           <span className="v">{l.recent[0] ? when(l.recent[0].at) : "—"}</span>
           {l.recent[0] && <span className="s">{firstName(l.recent[0].who) || "Dan"} · #{l.recent[0].prospect_no}</span>}</div>
+      </div>
+
+      {/* Listing agreement row (056-057): executed, expires, Existing Prospect List due. */}
+      <div className="facts" style={{ marginTop: 14 }}>
+        <div className="fact"><span className="k">LA executed</span>
+          <span className="v">{l.la_executed_on ? day(l.la_executed_on) : "—"}</span>
+          <span className="s">{l.la_executed_on ? "Original listing agreement" : "Not on file"}</span></div>
+        <div className="fact"><span className="k">LA expires</span>
+          <span className="v">{l.la_expires_on ? day(l.la_expires_on) : "—"}</span>
+          <span className="s">{l.la_expires_on ? "Current term" : "Not on file"}</span></div>
+        <div className="fact"><span className="k">Existing Prospect List due</span>
+          <span className="v">{l.prospect_list_due_on ? day(l.prospect_list_due_on) : "—"}</span>
+          <span className="s">{l.prospect_list_due_on ? "To the client after expiration" : "Not on file"}</span></div>
       </div>
 
       <div className="cols">
