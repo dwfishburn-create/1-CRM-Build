@@ -14,10 +14,14 @@ const LINKS = [
   { href: "/add-brand", label: "Add a brand" },
 ];
 
-export function NavLinks({ isAdmin, reviewCount }: { isAdmin: boolean; reviewCount: number }) {
+export function NavLinks({ isAdmin, reviewCount, sharedListings = 0 }: { isAdmin: boolean; reviewCount: number; sharedListings?: number }) {
   const path = usePathname() ?? "/";
+  // Shared listings (053): shown only to someone with at least one listing shared with them.
+  const base = sharedListings > 0
+    ? [...LINKS.slice(0, 4), { href: "/listings", label: "Shared listings" }, ...LINKS.slice(4)]
+    : LINKS;
   // Dan's private step: copying the team's updates into his CRM.
-  const links = isAdmin ? [...LINKS, { href: "/review", label: "Sync to CRM" }] : LINKS;
+  const links = isAdmin ? [...base, { href: "/review", label: "Sync to CRM" }] : base;
   return (
     <div className="navlinks">
       {links.map((l) => {

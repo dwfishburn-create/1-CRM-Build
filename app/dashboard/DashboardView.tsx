@@ -311,6 +311,8 @@ function ReceivableLine({ r }: { r: ReceivableRow }) {
   );
 }
 
+export type RtdItem = { id: string; when: string; who: string; text: string; projectId: string; projectCode: string };
+
 export default function DashboardView(props: {
   dateLabel: string;
   summary: string;
@@ -321,6 +323,8 @@ export default function DashboardView(props: {
   receivables: ReceivableRow[];
   preview: PreviewData | null;
   ahead: AheadData;
+  /** RTD Shared Listings (053): what co-brokers added or logged in the RTD, last 7 days. Read-only; nothing to approve. */
+  fromRtd?: RtdItem[];
 }) {
   const { preview } = props;
   const [showFull, setShowFull] = useState(false);
@@ -494,6 +498,24 @@ export default function DashboardView(props: {
         ))}
         {props.waiting.length === 0 && props.receivables.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">Not waiting on anyone.</p>}
       </section>
+
+      {props.fromRtd && props.fromRtd.length > 0 && (
+        <section className="flex flex-col gap-1">
+          <h2 className={`${label} mb-2`}>From the RTD — last 7 days</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+            Prospects added and calls logged by co-brokers on shared listings. Already in the CRM — nothing to approve; fix anything off on the listing&apos;s Prospect Checklist.
+          </p>
+          {props.fromRtd.map((r) => (
+            <div key={r.id} className="text-sm text-gray-700 dark:text-gray-300 flex gap-2">
+              <span className="tabular-nums text-gray-500 dark:text-gray-400 shrink-0">{r.when}</span>
+              <span>
+                <b>{r.who}</b> · {r.text} ·{" "}
+                <Link href={`/projects/${r.projectId}/prospects`} className="text-blue-600 underline">{r.projectCode}</Link>
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

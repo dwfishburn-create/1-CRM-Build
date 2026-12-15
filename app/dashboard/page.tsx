@@ -136,6 +136,11 @@ function flagFor(category: string | null): string {
   return category && /listing|contract|deposit|closing|escrow/i.test(category) ? "Contract" : "";
 }
 
+// RTD digest window (053). Kept outside the component for the react-hooks/purity lint rule.
+function sevenDaysAgoIso(): string {
+  return new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+}
+
 export default async function DashboardPage() {
   const today = todayCentral();
 
@@ -491,8 +496,69 @@ export default async function DashboardPage() {
     ...(receivables.length ? [`${receivables.length} commission payment${receivables.length === 1 ? "" : "s"} owed`] : []),
   ].join(" · ");
 
+  // ---- From the RTD (Shared Listings, migration 053) -------------------------
+  // Co-brokers' adds and touches go straight into the CRM; this is the read-only
+  // digest so Dan sees them without approving anything.
+  const since = sevenDaysAgoIso();
+  const [{ data: rtdLogs }, { data: rtdAdds }] = await Promise.all([
+    supabase
+      .from("activity_log")
+      .select("id, activity_date, activity_type, performed_by, summary, project:projects!project_id(id, project_code), contact:contacts!contact_id(first_name, last_name)")
+      .eq("source_system", "rtd")
+      .not("project_id", "is", null)
+      .gte("activity_date", since)
+      .order("activity_date", { ascending: false })
+      .limit(40),
+    supabase
+      .from("project_contacts")
+      .select("id, created_at, added_by, prospect_no, company_note, project:projects!project_id(id, project_code), contact:contacts!contact_id(first_name, last_name), entity:entities!entity_id(name)")
+      .eq("added_via", "rtd")
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(40),
+  ]);
+  type Rel<T> = T | T[] | null;
+  const first = <T,>(v: Rel<T>): T | null => (Array.isArray(v) ? v[0] ?? null : v);
+  type RtdPerson = { first_name: string | null; last_name: string | null };
+  const rtdPerson = (c: Rel<RtdPerson>) => {
+    const p = first(c);
+    return p ? [p.first_name, p.last_name].filter(Boolean).join(" ") : "";
+  };
+  const fromRtd = [
+    ...((rtdLogs ?? []) as unknown as {
+      id: string; activity_date: string; activity_type: string; performed_by: string | null; summary: string | null;
+      project: Rel<{ id: string; project_code: string }>; contact: Rel<RtdPerson>;
+    }[]).map((a) => ({
+      at: a.activity_date,
+      id: a.id,
+      who: (a.performed_by ?? "RTD").split(" ")[0],
+      text: `${a.activity_type}${rtdPerson(a.contact) ? ` — ${rtdPerson(a.contact)}` : ""}${a.summary ? `: ${a.summary}` : ""}`,
+      projectId: first(a.project)?.id ?? "",
+      projectCode: first(a.project)?.project_code ?? "",
+    })),
+    ...((rtdAdds ?? []) as unknown as {
+      id: string; created_at: string; added_by: string | null; prospect_no: number | null; company_note: string | null;
+      project: Rel<{ id: string; project_code: string }>; contact: Rel<RtdPerson>; entity: Rel<{ name: string }>;
+    }[]).map((a) => ({
+      at: a.created_at,
+      id: a.id,
+      who: (a.added_by ?? "RTD").split(" ")[0],
+      text: `added prospect #${a.prospect_no ?? "?"} ${rtdPerson(a.contact) || first(a.entity)?.name || a.company_note || ""}`.trim(),
+      projectId: first(a.project)?.id ?? "",
+      projectCode: first(a.project)?.project_code ?? "",
+    })),
+  ]
+    .filter((r) => r.projectId)
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 40)
+    .map(({ at, ...r }) => ({
+      ...r,
+      when: new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "numeric", day: "numeric" }).format(new Date(at)),
+    }));
+
   return (
     <DashboardView
+      fromRtd={fromRtd}
       dateLabel={longDate(today)}
       summary={summary}
       error={error?.message ?? warningError}

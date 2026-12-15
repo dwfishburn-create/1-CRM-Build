@@ -44,6 +44,12 @@ export type ProspectRow = {
   last_action_date: string | null;
   last_action_type: string | null;
   last_action_summary: string | null;
+  /** Who logged the last action (activity_log.performed_by) — e.g. Jami from the RTD (053). */
+  last_action_by: string | null;
+  /** Who is working this prospect / next step / who added it from the RTD (migration 053). */
+  working_by: string | null;
+  next_step: string | null;
+  added_by: string | null;
   /** Latest phone touch on/after the latest campaign (or ever, with no campaign). */
   called_on: string | null;
   open_task: { id: string; display_code: string | null; description: string; due_date: string | null } | null;
@@ -93,6 +99,9 @@ type PCRec = {
   offer_made: boolean | null;
   offer_made_on: string | null;
   offer_note: string | null;
+  working_by: string | null;
+  next_step: string | null;
+  added_by: string | null;
   created_at: string;
   contact: ContactRec | ContactRec[] | null;
   entity: Named | Named[] | null;
@@ -123,7 +132,7 @@ export async function loadProspectChecklist(projectId: string): Promise<Checklis
     supabase
       .from("project_contacts")
       .select(
-        "id, contact_id, entity_id, role, notes, party_side, prospect_no, first_contact_date, prospect_source, prospect_stage, company_note, ca_signed_on, ca_note, package_sent, package_sent_on, package_note, offer_made, offer_made_on, offer_note, created_at, " +
+        "id, contact_id, entity_id, role, notes, party_side, prospect_no, first_contact_date, prospect_source, prospect_stage, company_note, ca_signed_on, ca_note, package_sent, package_sent_on, package_note, offer_made, offer_made_on, offer_note, working_by, next_step, added_by, created_at, " +
           "contact:contacts!contact_id(id, display_code, first_name, last_name, email, phone, mobile_phone, entity_id, needs_verification, entity:entities!entity_id(id, name, display_code)), " +
           "entity:entities!entity_id(id, name, display_code)"
       )
@@ -153,12 +162,12 @@ export async function loadProspectChecklist(projectId: string): Promise<Checklis
     contactIds.length
       ? supabase
           .from("activity_log")
-          .select("contact_id, activity_type, activity_date, summary")
+          .select("contact_id, activity_type, activity_date, summary, performed_by")
           .eq("project_id", projectId)
           .in("contact_id", contactIds)
           .order("activity_date", { ascending: false })
           .limit(5000)
-          .returns<{ contact_id: string; activity_type: string; activity_date: string; summary: string | null }[]>()
+          .returns<{ contact_id: string; activity_type: string; activity_date: string; summary: string | null; performed_by: string | null }[]>()
       : Promise.resolve({ data: [], error: null }),
     contactIds.length
       ? supabase
@@ -187,7 +196,7 @@ export async function loadProspectChecklist(projectId: string): Promise<Checklis
   ]);
   for (const r of [activity, tasks, recipients, companyLinks]) if (r.error) throw new Error(r.error.message);
 
-  const lastBy = new Map<string, { activity_type: string; activity_date: string; summary: string | null }>();
+  const lastBy = new Map<string, { activity_type: string; activity_date: string; summary: string | null; performed_by: string | null }>();
   const calledBy = new Map<string, string>();
   for (const a of activity.data ?? []) {
     if (!lastBy.has(a.contact_id)) lastBy.set(a.contact_id, a);
@@ -251,6 +260,10 @@ export async function loadProspectChecklist(projectId: string): Promise<Checklis
       last_action_date: last ? day(last.activity_date) : null,
       last_action_type: last?.activity_type ?? null,
       last_action_summary: last?.summary ?? null,
+      last_action_by: last?.performed_by ?? null,
+      working_by: p.working_by,
+      next_step: p.next_step,
+      added_by: p.added_by,
       called_on: c ? calledBy.get(c.id) ?? null : null,
       open_task: task,
       open_task_overdue: !!task?.due_date && task.due_date < today,

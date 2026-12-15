@@ -427,6 +427,13 @@ export function ProspectTable({
                           ⚑
                         </span>
                       )}
+                      {(r.working_by || r.added_by) && (
+                        <span className="block text-xs text-gray-500">
+                          {r.working_by && <>Working: {r.working_by.split(" ")[0]}</>}
+                          {r.working_by && r.added_by && " · "}
+                          {r.added_by && <>added in RTD by {r.added_by.split(" ")[0]}</>}
+                        </span>
+                      )}
                     </td>
                     <td className={`${td} max-w-[14rem]`}>
                       {r.entity_id ? (
@@ -505,6 +512,9 @@ export function ProspectTable({
                         <>
                           <span className="tabular-nums font-medium">{md(r.last_action_date)}</span>{" "}
                           <span className="text-gray-500">{r.last_action_type}</span>
+                          {r.last_action_by && !/^dan\b/i.test(r.last_action_by) && (
+                            <span className="text-gray-500"> · {r.last_action_by.split(" ")[0]}</span>
+                          )}
                           {r.last_action_summary && (
                             <span className="block text-xs text-gray-600 line-clamp-2" title={r.last_action_summary}>
                               {r.last_action_summary}
@@ -513,6 +523,9 @@ export function ProspectTable({
                         </>
                       ) : (
                         <span className="text-gray-400">No activity logged</span>
+                      )}
+                      {r.next_step && (
+                        <span className="block text-xs text-gray-700 dark:text-gray-300">Next: {r.next_step}</span>
                       )}
                     </td>
                     <td className={`${td} whitespace-nowrap tabular-nums`}>
