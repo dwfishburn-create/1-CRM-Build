@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { resolveOptionalId } from "@/lib/resolveRecordId";
 
 const CONFIDENCE_LEVELS = [
   "confirmed",
@@ -53,6 +54,15 @@ export async function POST(request: NextRequest) {
   const property_id = String(body.property_id || "").trim() || null;
   const tenant = String(body.tenant || "").trim() || null;
   const landlord = String(body.landlord || "").trim() || null;
+  // Comp parties as CRM records (migration 052, 12/15/2026): uuid or ENT-####.
+  let tenant_entity_id: string | null;
+  let landlord_entity_id: string | null;
+  try {
+    tenant_entity_id = await resolveOptionalId("entities", body.tenant_entity_id);
+    landlord_entity_id = await resolveOptionalId("entities", body.landlord_entity_id);
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+  }
   const lease_date = body.lease_date ? String(body.lease_date) : null;
   const sf_raw = String(body.sf ?? "").trim();
   const asking_rent_raw = String(body.asking_rent ?? "").trim();
@@ -76,6 +86,8 @@ export async function POST(request: NextRequest) {
       property_id,
       tenant,
       landlord,
+      tenant_entity_id,
+      landlord_entity_id,
       lease_date,
       sf: sf_raw ? Number(sf_raw) : null,
       asking_rent: asking_rent_raw ? Number(asking_rent_raw) : null,

@@ -432,7 +432,10 @@ export default function MapClient({
                 `<div>${kind === "sale" ? "Sold" : "Leased"} ${esc(c.date ?? "")} · ${esc(c.summary)}${
                   c.parties.length
                     ? `<div style="padding-left:10px;color:#4b5563">${c.parties
-                        .map((x) => `${esc(x.label)}: ${partyHtml(x.name)}`)
+                        .map(
+                          (x) =>
+                            `${esc(x.label)}: ${x.entity_id ? lnk(`/entities/${x.entity_id}`, x.name) : partyHtml(x.name)}`
+                        )
                         .join(" · ")}</div>`
                     : ""
                 }</div>`

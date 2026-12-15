@@ -62,6 +62,9 @@ type TenantRow = { id: string; is_current: boolean; lease_end_date: string | nul
 type ProjectLink = { id: string; role: string | null; split_pct: number | null; project: { id: string; project_code: string; project_type: string; client_name: string; status: string } | { id: string; project_code: string; project_type: string; client_name: string; status: string }[] | null };
 type ReqBrief = { id: string; display_code: string | null; deal_type: string | null; property_type: string | null; status: string | null; target_location: string | null; size_min: number | null; size_max: number | null; target_markets: string[] | null; confidence: string | null; reconfirm_date: string | null };
 type ReqLink = { id: string; requirement: ReqBrief | ReqBrief[] | null };
+// Comps where this company was a party (migration 052, 12/15/2026).
+type SaleCompLite = { id: string; property_address: string; sale_date: string | null; sale_price: number | null; price_per_sf: number | null; cap_rate: number | null; buyer_entity_id: string | null; seller_entity_id: string | null; property: PropLite | PropLite[] | null };
+type LeaseCompLite = { id: string; property_address: string; lease_date: string | null; sf: number | null; final_rent: number | null; asking_rent: number | null; tenant: string | null; landlord_entity_id: string | null; tenant_entity_id: string | null; property: PropLite | PropLite[] | null };
 type SignalRow = { id: string; signal_date: string; signal_type: string; indicated_price: number | null; indicated_rent: number | null; indicated_rent_basis: string | null; property: PropLite | PropLite[] | null };
 
 export default async function EntityDetailPage(props: PageProps<"/entities/[id]">) {
@@ -129,6 +132,18 @@ export default async function EntityDetailPage(props: PageProps<"/entities/[id]"
       .order("activity_date", { ascending: false })
       .limit(100)
       .returns<ActivityLite[]>(),
+    supabase
+      .from("sale_comps")
+      .select("id, property_address, sale_date, sale_price, price_per_sf, cap_rate, buyer_entity_id, seller_entity_id, property:properties!property_id(id, display_code, address, suite_number, city)")
+      .or(`buyer_entity_id.eq.${id},seller_entity_id.eq.${id}`)
+      .order("sale_date", { ascending: false, nullsFirst: false })
+      .returns<SaleCompLite[]>(),
+    supabase
+      .from("lease_comps")
+      .select("id, property_address, lease_date, sf, final_rent, asking_rent, tenant, landlord_entity_id, tenant_entity_id, property:properties!property_id(id, display_code, address, suite_number, city)")
+      .or(`landlord_entity_id.eq.${id},tenant_entity_id.eq.${id}`)
+      .order("lease_date", { ascending: false, nullsFirst: false })
+      .returns<LeaseCompLite[]>(),
     // Retail Tenant Directory (10/13/2026): the brand profile, if any, and the
     // view row for its derived metro-location count.
     supabase.from("retail_brands").select("*").eq("entity_id", id).maybeSingle<BrandRow>(),
@@ -152,6 +167,8 @@ export default async function EntityDetailPage(props: PageProps<"/entities/[id]"
     { data: signals },
     { data: tasks },
     { data: activity },
+    { data: saleComps },
+    { data: leaseComps },
     { data: brand },
     { data: brandView },
   ] = results;
@@ -337,6 +354,60 @@ export default async function EntityDetailPage(props: PageProps<"/entities/[id]"
           </ul>
         )}
       </Section>
+
+      {(saleComps ?? []).length + (leaseComps ?? []).length > 0 && (
+        <Section title="Comps" count={(saleComps ?? []).length + (leaseComps ?? []).length}>
+          <ul className="text-sm space-y-1">
+            {(saleComps ?? []).map((c) => {
+              const p = one(c.property);
+              const role = [c.buyer_entity_id === id ? "Bought" : null, c.seller_entity_id === id ? "Sold" : null]
+                .filter(Boolean)
+                .join(" / ");
+              return (
+                <li key={c.id}>
+                  <b>{role}</b> {c.sale_date ?? "date unknown"} ·{" "}
+                  {p ? (
+                    <Link href={propertyHref(p.id)} className="text-blue-600 underline">
+                      {propertyLabel(p)}
+                    </Link>
+                  ) : (
+                    c.property_address
+                  )}
+                  <span className="text-gray-500">
+                    {c.sale_price != null && <> · {money(c.sale_price)}</>}
+                    {c.price_per_sf != null && <> · ${c.price_per_sf}/SF</>}
+                    {c.cap_rate != null && <> · {c.cap_rate}% cap</>}
+                  </span>
+                </li>
+              );
+            })}
+            {(leaseComps ?? []).map((c) => {
+              const p = one(c.property);
+              const role = [c.landlord_entity_id === id ? "Landlord" : null, c.tenant_entity_id === id ? "Tenant" : null]
+                .filter(Boolean)
+                .join(" / ");
+              const rent = c.final_rent ?? c.asking_rent;
+              return (
+                <li key={c.id}>
+                  <b>Lease ({role})</b> {c.lease_date ?? "date unknown"} ·{" "}
+                  {p ? (
+                    <Link href={propertyHref(p.id)} className="text-blue-600 underline">
+                      {propertyLabel(p)}
+                    </Link>
+                  ) : (
+                    c.property_address
+                  )}
+                  <span className="text-gray-500">
+                    {c.tenant && c.tenant_entity_id !== id && <> · {c.tenant}</>}
+                    {c.sf != null && <> · {c.sf.toLocaleString()} SF</>}
+                    {rent != null && <> · ${rent}/SF</>}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Leases as tenant" count={leasesAsTenant?.length ?? 0}>
         <LeaseList leases={leasesAsTenant ?? []} hide="tenant" />
