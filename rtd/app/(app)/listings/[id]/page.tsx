@@ -148,7 +148,7 @@ export default async function ListingPage({ params, searchParams }: {
           {l.recent[0] && <span className="s">{firstName(l.recent[0].who) || "Dan"} · #{l.recent[0].prospect_no}</span>}</div>
       </div>
 
-      {/* Listing agreement row (056-057): executed, expires, Existing Prospect List due. */}
+      {/* Listing agreement row (056): executed, expires. Prospect-list due box removed 12/15 per Dan. */}
       <div className="facts" style={{ marginTop: 14 }}>
         <div className="fact"><span className="k">LA executed</span>
           <span className="v">{l.la_executed_on ? day(l.la_executed_on) : "—"}</span>
@@ -156,9 +156,6 @@ export default async function ListingPage({ params, searchParams }: {
         <div className="fact"><span className="k">LA expires</span>
           <span className="v">{l.la_expires_on ? day(l.la_expires_on) : "—"}</span>
           <span className="s">{l.la_expires_on ? "Current term" : "Not on file"}</span></div>
-        <div className="fact"><span className="k">Existing Prospect List due</span>
-          <span className="v">{l.prospect_list_due_on ? day(l.prospect_list_due_on) : "—"}</span>
-          <span className="s">{l.prospect_list_due_on ? "To the client after expiration" : "Not on file"}</span></div>
       </div>
 
       <div className="cols">
