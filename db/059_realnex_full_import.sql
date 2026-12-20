@@ -471,9 +471,9 @@ begin
      and pc.project_id = t.pid and pc.entity_id = t.eid;
 
   with ins as (
-    insert into project_contacts (project_id, contact_id, entity_id, role, prospect_stage, prospect_source, first_contact_date,
-                                  notes, added_via)
-    select distinct on (t.pid, coalesce(t.cid, t.eid)) t.pid, t.cid, case when t.cid is null then t.eid end, 'Prospect',
+    insert into project_contacts (project_id, contact_id, entity_id, role, party_side, prospect_stage, prospect_source,
+                                  first_contact_date, notes, added_via)
+    select distinct on (t.pid, coalesce(t.cid, t.eid)) t.pid, t.cid, case when t.cid is null then t.eid end, 'Prospect', 'counterparty',
            t.prospect_stage, t.source, t.first_contact_date,
            'RealNex lead ' || t.key || ' — ' || coalesce(t.status_text, '') ||
              coalesce(' · amount ' || t.amount, '') || coalesce(' · size ' || t.size, '') ||
