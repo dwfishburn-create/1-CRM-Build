@@ -603,8 +603,8 @@ begin
                             source_system, source_record_id, source_batch_id)
     select coalesce(t.address, t.name) || coalesce(', ' || t.city, '') || coalesce(' ' || t.state, '') ||
              case when t.name is not null and t.address is not null then ' (' || t.name || ')' else '' end,
-           t.prop, t.sale_date, t.sale_price, t.buyer, t.seller, t.building_sf, t.land_acres,
-           case when t.cap_rate > 1 then t.cap_rate / 100 else t.cap_rate end, t.property_type, 'broker_reported', t.notes,
+           t.prop, t.sale_date, nullif(t.sale_price, 0), t.buyer, t.seller, nullif(t.building_sf, 0), nullif(t.land_acres, 0),
+           nullif(t.cap_rate, 0), t.property_type, 'broker_reported', t.notes,
            'RealNex (Dan''s comp database, imported 12/20/2026)', rn_company_id(t.buyer_company), rn_company_id(t.seller_company),
            'realnex', t.key, 'realnex-2026-12-20:p6'
       from rn_cs t where t.kind = 'sale'
@@ -620,7 +620,7 @@ begin
                              property_type, confidence_level, notes, source, tenant_entity_id, landlord_entity_id,
                              source_system, source_record_id, source_batch_id)
     select coalesce(t.address, t.name) || coalesce(' #' || t.suite, '') || coalesce(', ' || t.city, '') || coalesce(' ' || t.state, ''),
-           t.prop, t.tenant, t.landlord, t.lease_date, t.sf, t.final_rent, t.ti_allowance,
+           t.prop, t.tenant, t.landlord, t.lease_date, nullif(t.sf, 0), nullif(t.final_rent, 0), nullif(t.ti_allowance, 0),
            case when t.retail then 'Retail' when t.industrial then 'Industrial' end, 'broker_reported',
            nullif(concat_ws(' · ', 'Term: ' || t.lease_term, 'Type: ' || t.lease_type, 'Expires: ' || t.lease_exp), ''),
            'RealNex (Dan''s comp database, imported 12/20/2026)', rn_company_id(t.tenant_company), rn_company_id(t.landlord_company),
