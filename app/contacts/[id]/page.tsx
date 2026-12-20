@@ -44,6 +44,12 @@ type Contact = {
   notes: string | null;
   needs_verification: boolean | null;
   verification_note: string | null;
+  archived_at: string | null;
+  archived_note: string | null;
+  tags: string[] | null;
+  client_grade: string | null;
+  top_buyer: boolean | null;
+  postcard_list: boolean | null;
   entity: { id: string; name: string; trade_name: string | null } | { id: string; name: string; trade_name: string | null }[] | null;
 };
 
@@ -99,7 +105,7 @@ export default async function ContactDetailPage(props: PageProps<"/contacts/[id]
     supabase
       .from("contacts")
       .select(
-        "id, display_code, first_name, last_name, email, phone, mobile_phone, title, notes, needs_verification, verification_note, entity:entities!entity_id(id, name, trade_name)"
+        "id, display_code, first_name, last_name, email, phone, mobile_phone, title, notes, needs_verification, verification_note, archived_at, archived_note, tags, client_grade, top_buyer, postcard_list, entity:entities!entity_id(id, name, trade_name)"
       )
       .eq("id", id)
       .maybeSingle()
@@ -205,6 +211,28 @@ export default async function ContactDetailPage(props: PageProps<"/contacts/[id]
       </p>
 
       <VerificationBanner needs={contact.needs_verification} note={contact.verification_note} />
+      {contact.archived_at && (
+        <p className="mb-4 rounded border border-gray-400 px-3 py-2 text-sm text-gray-500">
+          Archived {contact.archived_at.slice(0, 10)}
+          {contact.archived_note ? ` — ${contact.archived_note}` : ""}. Left off pick-lists and the Contacts list; search still finds this record.
+        </p>
+      )}
+      {(contact.client_grade || contact.top_buyer || contact.postcard_list || (contact.tags?.length ?? 0) > 0) && (
+        <div className="mb-4 flex flex-wrap gap-2 text-xs">
+          {contact.client_grade && (
+            <span className="rounded-full border border-teal-500 px-2 py-0.5 text-teal-400">Client {contact.client_grade}</span>
+          )}
+          {contact.top_buyer && (
+            <span className="rounded-full border border-amber-500 px-2 py-0.5 text-amber-400">Top buyer</span>
+          )}
+          {contact.postcard_list && (
+            <span className="rounded-full border border-purple-500 px-2 py-0.5 text-purple-400">Postcard list</span>
+          )}
+          {contact.tags?.map((t) => (
+            <span key={t} className="rounded-full border border-gray-500 px-2 py-0.5 text-gray-400">{t}</span>
+          ))}
+        </div>
+      )}
 
       <div className="grid grid-cols-3 gap-4 mb-6 border border-gray-200 rounded-lg p-4">
         <Field label="Email">
