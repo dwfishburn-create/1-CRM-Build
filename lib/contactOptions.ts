@@ -12,6 +12,7 @@ export async function contactOptions(limit = 1000): Promise<Option[]> {
   const { data, error } = await supabase
     .from("contacts")
     .select("id, first_name, last_name, entity:entities!entity_id(name)")
+    .is("archived_at", null)
     .order("last_name", { ascending: true, nullsFirst: false })
     .order("first_name", { ascending: true })
     .limit(limit);

@@ -23,13 +23,21 @@ function company(c: ContactRow["entities"]): { id: string; name: string } | null
   return Array.isArray(c) ? c[0] ?? null : c;
 }
 
+// Archived contacts (migration 058 — mostly RealNex history) are left off this list;
+// global search still finds them. The list is capped because the RealNex load takes
+// the table to ~19,000 rows; use search (/ or Ctrl+K) to find anyone past the cap.
+const LIST_CAP = 500;
+
 export default async function ContactsPage() {
-  const { data: contacts, error } = await supabase
+  const { data: contacts, error, count } = await supabase
     .from("contacts")
     .select(
-      "id, display_code, first_name, last_name, email, phone, mobile_phone, title, entities!entity_id(id, name)"
+      "id, display_code, first_name, last_name, email, phone, mobile_phone, title, entities!entity_id(id, name)",
+      { count: "exact" }
     )
+    .is("archived_at", null)
     .order("created_at", { ascending: false })
+    .limit(LIST_CAP)
     .returns<ContactRow[]>();
 
   return (
@@ -93,6 +101,12 @@ export default async function ContactsPage() {
       {error && (
         <p className="text-red-600 mb-4">
           Error loading contacts: {error.message}
+        </p>
+      )}
+
+      {count != null && count > LIST_CAP && (
+        <p className="text-sm text-gray-500 mb-3">
+          Showing the {LIST_CAP} newest of {count.toLocaleString()} active contacts. Use search (/ or Ctrl+K) to find anyone else, archived contacts included.
         </p>
       )}
 

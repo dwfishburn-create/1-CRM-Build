@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 async function getCounts() {
   const [contacts, properties, entities, projects, requirements, openTasks, saleComps, leaseComps] =
     await Promise.all([
-      supabase.from("contacts").select("id", { count: "exact", head: true }),
+      supabase.from("contacts").select("id", { count: "exact", head: true }).is("archived_at", null),
       supabase
         .from("properties")
         .select("id", { count: "exact", head: true }),
