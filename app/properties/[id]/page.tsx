@@ -33,6 +33,7 @@ import { contactOptions } from "@/lib/contactOptions";
 import { LicensePanel } from "@/app/liquor-licenses/LicensePanel";
 import { MatchBreakdown, MatchScore } from "@/app/_components/MatchBreakdown";
 import { matchesForProperty } from "@/lib/requirementMatch";
+import { isTaskable, MIN_KNOWN_CRITERIA, TASK_MIN_PCT } from "@/lib/requirementMatchCore";
 import { createMatchTasksAction } from "./matchActions";
 import { logSendAction, saveSaleWatchAction, startPursuitAction } from "./investmentActions";
 import { RETAIL_SUBTYPES } from "@/lib/requirementCriteria";
@@ -303,7 +304,10 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
   }
   const wantMatches = (whoWants?.matches ?? []).filter((m) => m.strong || (m.paused && (m.pct ?? 0) >= 50));
   const nearMisses = (whoWants?.matches ?? []).filter((m) => !m.strong && !m.paused && (m.pct ?? 0) >= 50);
-  const strongLive = wantMatches.filter((m) => m.strong && m.lane !== "off_market").length;
+  const isDanListing = (whoWants?.listings ?? []).some(
+    (l) => l.is_dan_listing && ["active", "price_change", "relisted", "under_contract"].includes(l.status)
+  );
+  const taskableCount = isDanListing ? wantMatches.filter((m) => isTaskable(m) && !m.sent).length : 0;
 
   const parent = one(property.parent);
 
@@ -645,7 +649,9 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
         <p className="text-xs text-gray-500 mb-2">
           Active requirements scored against this property
           {(whoWants?.listings ?? []).length ? " and its listing" : " (no listing on file — off-market fits are owner-conversation angles)"}.
-          Strong = 50%+ of the known criteria with property type and market not missed; ? = not stated, not a miss.
+          Strong = 50%+ of the known criteria, at least {MIN_KNOWN_CRITERIA} known, with property type and market not
+          missed and no knockout (price, tenancy or investment profile missed); ? = not stated, not a miss. Tasks
+          only at {TASK_MIN_PCT}%+ and only on your own listings.
           {(whoWants?.owners ?? []).some((o) => o.do_not_solicit) && (
             <span className="text-red-700"> Owner is do-not-solicit — no owner outreach.</span>
           )}
@@ -707,13 +713,13 @@ export default async function PropertyDetailPage(props: PageProps<"/properties/[
             ))}
           </p>
         )}
-        {strongLive > 0 && (
+        {taskableCount > 0 && (
           <form action={createMatchTasksAction} className="mt-2">
             <input type="hidden" name="property_id" value={id} />
             <button type="submit" className="text-xs bg-blue-600 text-white rounded px-3 py-1">
-              Create Your Move tasks for {strongLive} strong match{strongLive === 1 ? "" : "es"}
+              Add {taskableCount} {TASK_MIN_PCT}%+ match{taskableCount === 1 ? "" : "es"} to this listing&apos;s pitch task
             </button>
-            <span className="text-xs text-gray-500 ml-2">Skips any already tasked.</span>
+            <span className="text-xs text-gray-500 ml-2">One task per listing; skips pairs already alerted.</span>
           </form>
         )}
       </Section>

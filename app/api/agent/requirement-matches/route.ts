@@ -13,8 +13,11 @@ import { resolveRecordId } from "@/lib/resolveRecordId";
 //        → listed properties scored against the requirement; with
 //          include_off_market, also the strong off-market fits (top 25).
 // POST /api/agent/requirement-matches  { property_id, dry_run? }
-//        → creates one Your Move task (category listing_match) per strong
-//          match on a live listing, de-duplicated; returns created/skipped.
+//        → 12/11/2026 tuning: on Dan's own listing, ONE rolled-up Your Move
+//          pitch task (category listing_match) for every new 75%+ strong match
+//          (knockouts applied); on an outside listing no task — the new
+//          matches come back as "report" for the sweep's daily report. Pairs
+//          already alerted are skipped until the price or requirement changes.
 // property_id / requirement_id accept the uuid or the display code (PROP-3515, REQ-0013).
 
 function fail(e: unknown) {
@@ -64,7 +67,9 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({
       property: { id: r.property.id, display_code: r.property.display_code, address: r.property.address },
-      created: r.results.filter((x) => x.action === "created").length,
+      task: r.task,
+      tasked: r.results.filter((x) => x.action === "tasked").length,
+      report: r.results.filter((x) => x.action === "report"),
       results: r.results,
       matches: r.matches,
     });
